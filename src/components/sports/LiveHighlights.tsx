@@ -1,0 +1,45 @@
+import type { MarketOutcome, Match } from '../../types/index.ts'
+import { MatchCard } from './MatchCard.tsx'
+import { SectionHeading } from './SectionHeading.tsx'
+
+type LiveHighlightsProps = {
+  matches: Match[]
+  hideWhenEmpty?: boolean
+  competitionName: (competitionId: string) => string
+  selectedOutcome: (matchId: string) => MarketOutcome | null
+  onSelect: (match: Match, outcome: MarketOutcome) => void
+}
+
+export function LiveHighlights({
+  matches,
+  hideWhenEmpty = false,
+  competitionName,
+  selectedOutcome,
+  onSelect,
+}: LiveHighlightsProps) {
+  if (matches.length === 0 && hideWhenEmpty) return null
+
+  return (
+    <section>
+      <SectionHeading kicker="Destaque" title="Ao vivo" aside="Odds fictícias" />
+      {matches.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
+          Nenhuma partida ao vivo com os filtros atuais.
+        </p>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {matches.map((match) => (
+            <MatchCard
+              key={match.id}
+              match={match}
+              competitionName={competitionName(match.competitionId)}
+              selectedOutcome={selectedOutcome(match.id)}
+              onSelect={(outcome) => onSelect(match, outcome)}
+              variant="tile"
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}

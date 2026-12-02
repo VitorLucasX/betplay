@@ -1,0 +1,42 @@
+# Ambiente local do backend. A senha abaixo serve só para o PostgreSQL desta máquina.
+services:
+  app:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    working_dir: /var/www
+    volumes:
+      - ./backend:/var/www
+    ports:
+      - "8000:8000"
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: betplay
+      DB_USERNAME: betplay
+      DB_PASSWORD: betplay_local
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: betplay
+      POSTGRES_USER: betplay
+      POSTGRES_PASSWORD: betplay_local
+    ports:
+      - "5433:5432"
+    volumes:
+      - betplay_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U betplay -d betplay"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  betplay_postgres:

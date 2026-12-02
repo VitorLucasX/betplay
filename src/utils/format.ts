@@ -1,0 +1,77 @@
+const creditFormat = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const oddFormat = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const timeFormat = new Intl.DateTimeFormat('pt-BR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+})
+
+const dayFormat = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'short',
+  day: '2-digit',
+  month: 'short',
+  timeZone: 'America/Sao_Paulo',
+})
+
+const dateTimeFormat = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+})
+
+const dayKeyFormat = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+})
+
+export function roundCredits(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100
+}
+
+export function formatCredits(value: number): string {
+  return creditFormat.format(value)
+}
+
+export function formatOdd(value: number): string {
+  return oddFormat.format(value)
+}
+
+export function formatKickoff(iso: string, now = new Date()): string {
+  const date = new Date(iso)
+  const time = timeFormat.format(date)
+
+  if (dayKeyFormat.format(date) === dayKeyFormat.format(now)) {
+    return `Hoje, ${time}`
+  }
+
+  return `${dayFormat.format(date)} · ${time}`
+}
+
+export function formatDateTime(iso: string): string {
+  return dateTimeFormat.format(new Date(iso))
+}
+
+export function isSameSaoPauloDay(iso: string, now = new Date()): boolean {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return false
+  return dayKeyFormat.format(date) === dayKeyFormat.format(now)
+}
+
+export function parseCredits(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (!/^\d+([.,]\d{1,2})?$/.test(trimmed)) return Number.NaN
+  return Number(trimmed.replace(',', '.'))
+}
