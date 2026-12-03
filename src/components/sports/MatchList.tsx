@@ -24,11 +24,11 @@ export function MatchList({
       <SectionHeading
         kicker={kicker}
         title={title}
-        aside={matches.length === 1 ? '1 partida fictícia' : `${matches.length} partidas fictícias`}
+        aside={matches.length === 1 ? '1 partida' : `${matches.length} partidas`}
       />
       {matches.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
-          Nenhuma partida fictícia encontrada para os filtros atuais.
+          Não há partidas ao vivo ou futuras para os filtros atuais.
         </p>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-line bg-graphite">

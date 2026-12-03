@@ -18,11 +18,11 @@ export const navItems: NavItem[] = [
 ]
 
 export const sectionDescriptions: Record<NavSection, string> = {
-  home: 'Destaques ao vivo, próximos jogos e o quadro de partidas fictícias.',
-  football: 'Partidas demonstrativas de futebol com odds fictícias.',
-  competitions: 'Jogos agrupados pelos campeonatos da simulação.',
-  live: 'Partidas fictícias em andamento neste momento.',
-  upcoming: 'Jogos fictícios que ainda vão começar.',
+  home: 'Destaques ao vivo, próximos jogos e o quadro do dia.',
+  football: 'Partidas de futebol do dia, com odds fictícias.',
+  competitions: 'Jogos do dia agrupados por campeonato.',
+  live: 'Partidas em andamento neste momento.',
+  upcoming: 'Jogos do dia que ainda vão começar.',
   ranking: 'Classificação demonstrativa, sem relação com resultados reais.',
   history: 'Simulações fictícias registradas neste navegador.',
 }

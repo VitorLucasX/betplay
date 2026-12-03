@@ -21,7 +21,7 @@ export function UpcomingMatches({
 
   return (
     <section>
-      <SectionHeading kicker="Agenda" title="Próximos jogos" aside="Horários fictícios" />
+      <SectionHeading kicker="Agenda" title="Próximos jogos" aside="Odds fictícias" />
       {matches.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
           Nenhum jogo futuro com os filtros atuais.

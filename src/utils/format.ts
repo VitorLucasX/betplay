@@ -63,6 +63,41 @@ export function formatDateTime(iso: string): string {
   return dateTimeFormat.format(new Date(iso))
 }
 
+export function saoPauloDateKey(now = new Date()): string {
+  return dayKeyFormat.format(now)
+}
+
+const dayLabelFormat = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'America/Sao_Paulo',
+})
+
+export function formatSaoPauloDay(now = new Date()): string {
+  return dayLabelFormat.format(now)
+}
+
+export function formatSaoPauloWindow(daysAhead: number, now = new Date()): string {
+  const start = saoPauloDateKey(now)
+  const end = addCalendarDays(start, daysAhead)
+  return `${formatCalendarKey(start)} a ${formatCalendarKey(end)}`
+}
+
+function addCalendarDays(key: string, days: number): string {
+  const [year, month, day] = key.split('-').map(Number)
+  const date = new Date(Date.UTC(year, (month ?? 1) - 1, (day ?? 1) + days))
+  const nextYear = date.getUTCFullYear()
+  const nextMonth = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const nextDay = String(date.getUTCDate()).padStart(2, '0')
+  return `${nextYear}-${nextMonth}-${nextDay}`
+}
+
+function formatCalendarKey(key: string): string {
+  const [year, month, day] = key.split('-')
+  return `${day}/${month}/${year}`
+}
+
 export function isSameSaoPauloDay(iso: string, now = new Date()): boolean {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return false

@@ -46,6 +46,7 @@ function FilterChip({
     <button
       type="button"
       aria-pressed={selected}
+      aria-label={`${label}, ${count} ${count === 1 ? 'partida' : 'partidas'}`}
       onClick={onClick}
       className={`rounded-full border px-3 py-1.5 text-sm ${
         selected ? 'border-brand bg-brand text-ink' : 'border-line bg-panel text-paper hover:border-brand/50'

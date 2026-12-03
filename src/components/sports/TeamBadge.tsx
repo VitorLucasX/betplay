@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Team } from '../../types/index.ts'
 
 type TeamBadgeProps = {
@@ -7,6 +8,26 @@ type TeamBadgeProps = {
 
 export function TeamBadge({ team, size = 'md' }: TeamBadgeProps) {
   const sizeClass = size === 'sm' ? 'h-8 w-8 text-[10px]' : 'h-11 w-11 text-xs'
+  const [failedCrest, setFailedCrest] = useState<string | null>(null)
+  const crest = team.crest && failedCrest !== team.crest ? team.crest : null
+
+  if (crest) {
+    return (
+      <span
+        className={`grid shrink-0 place-items-center overflow-hidden rounded-[10px] bg-panel ring-1 ring-white/15 ${sizeClass}`}
+        title={team.name}
+        aria-hidden="true"
+      >
+        <img
+          src={crest}
+          alt=""
+          className="h-[78%] w-[78%] object-contain"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedCrest(crest)}
+        />
+      </span>
+    )
+  }
 
   return (
     <span

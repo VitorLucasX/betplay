@@ -25,6 +25,7 @@ export function MatchCard({
   onSelect,
   variant,
 }: MatchCardProps) {
+  const openForSelection = match.status === 'live' || match.status === 'upcoming'
   const odds = (
     <div className="grid grid-cols-3 gap-2">
       {MARKET_OUTCOMES.map((outcome) => (
@@ -47,11 +48,11 @@ export function MatchCard({
         aria-label={`${match.homeTeam.name} contra ${match.awayTeam.name}`}
       >
         <div className="min-w-0 flex-1 space-y-2">
-          <TeamLine team={match.homeTeam} score={match.status === 'live' ? match.score.home : undefined} />
-          <TeamLine team={match.awayTeam} score={match.status === 'live' ? match.score.away : undefined} />
+          <TeamLine team={match.homeTeam} score={shownScore(match, 'home')} />
+          <TeamLine team={match.awayTeam} score={shownScore(match, 'away')} />
           <StatusLine match={match} competitionName={competitionName} />
         </div>
-        <div className="sm:w-[276px]">{odds}</div>
+        {openForSelection ? <div className="sm:w-[276px]">{odds}</div> : null}
       </article>
     )
   }
@@ -62,20 +63,18 @@ export function MatchCard({
     <article className={frame} aria-label={`${match.homeTeam.name} contra ${match.awayTeam.name}`}>
       <StatusLine match={match} competitionName={competitionName} />
       <div className="mt-3 space-y-2">
-        <TeamLine
-          team={match.homeTeam}
-          score={match.status === 'live' ? match.score.home : undefined}
-          featured
-        />
-        <TeamLine
-          team={match.awayTeam}
-          score={match.status === 'live' ? match.score.away : undefined}
-          featured
-        />
+        <TeamLine team={match.homeTeam} score={shownScore(match, 'home')} featured />
+        <TeamLine team={match.awayTeam} score={shownScore(match, 'away')} featured />
       </div>
-      <div className="mt-4">{odds}</div>
+      {openForSelection ? <div className="mt-4">{odds}</div> : null}
     </article>
   )
+}
+
+function shownScore(match: Match, side: 'home' | 'away'): number | undefined {
+  if (match.status !== 'live' && match.status !== 'finished') return undefined
+  const value = match.score[side]
+  return typeof value === 'number' ? value : undefined
 }
 
 function TeamLine({
@@ -104,15 +103,23 @@ function StatusLine({ match, competitionName }: { match: Match; competitionName:
       {match.status === 'live' ? (
         <span className="inline-flex items-center gap-1.5 font-semibold text-brand">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-          Ao vivo · {match.minute} min
+          {match.minute === undefined ? 'Ao vivo' : `Ao vivo · ${match.minute} min`}
         </span>
+      ) : match.status === 'finished' ? (
+        <span className="font-medium text-paper">Encerrada · {formatKickoff(match.kickoff)}</span>
+      ) : match.status === 'cancelled' ? (
+        <span className="font-medium text-paper">Cancelada · {formatKickoff(match.kickoff)}</span>
       ) : (
         <span className="font-medium text-paper">{formatKickoff(match.kickoff)}</span>
       )}
-      <span aria-hidden="true">·</span>
-      <span className="rounded-full border border-line px-1.5 py-0.5 text-[10px] tracking-wide uppercase">
-        Fictício
-      </span>
+      {match.status === 'live' || match.status === 'upcoming' ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="rounded-full border border-line px-1.5 py-0.5 text-[10px] tracking-wide uppercase">
+            Odds fictícias
+          </span>
+        </>
+      ) : null}
     </p>
   )
 }

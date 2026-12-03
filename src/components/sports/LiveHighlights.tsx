@@ -24,7 +24,7 @@ export function LiveHighlights({
       <SectionHeading kicker="Destaque" title="Ao vivo" aside="Odds fictícias" />
       {matches.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
-          Nenhuma partida ao vivo com os filtros atuais.
+          Nenhuma partida ao vivo no momento.
         </p>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">

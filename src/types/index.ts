@@ -5,6 +5,7 @@ export interface Team {
   abbreviation: string
   primary: string
   secondary: string
+  crest?: string
 }
 
 export interface Competition {
@@ -29,20 +30,31 @@ interface MatchBase {
   fictional: true
 }
 
+export interface MatchScore {
+  home: number | null
+  away: number | null
+}
+
 export interface LiveMatch extends MatchBase {
   status: 'live'
-  minute: number
-  score: {
-    home: number
-    away: number
-  }
+  minute?: number
+  score: MatchScore
 }
 
 export interface UpcomingMatch extends MatchBase {
   status: 'upcoming'
 }
 
-export type Match = LiveMatch | UpcomingMatch
+export interface FinishedMatch extends MatchBase {
+  status: 'finished'
+  score: MatchScore
+}
+
+export interface CancelledMatch extends MatchBase {
+  status: 'cancelled'
+}
+
+export type Match = LiveMatch | UpcomingMatch | FinishedMatch | CancelledMatch
 
 export type MarketOutcome = 'home' | 'draw' | 'away'
 
