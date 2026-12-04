@@ -9,7 +9,7 @@ import { UpcomingMatches } from '../components/sports/UpcomingMatches.tsx'
 import { boardFromApi, matchSearchText } from '../data/matches.ts'
 import { navItems, sectionDescriptions } from '../data/navigation.ts'
 import { ranking } from '../data/ranking.ts'
-import { getCompetitions, getFixtures } from '../services/api.ts'
+import { getCompetitions, getFixtures, type WalletMovement } from '../services/api.ts'
 import type { SimulationRecord } from '../types/history.ts'
 import {
   OUTCOME_LABEL,
@@ -29,7 +29,12 @@ type HomePageProps = {
   selections: BetSelection[]
   onToggle: (selection: BetSelection) => void
   history: SimulationRecord[]
-  onClearHistory: () => void
+  historyStatus: 'guest' | 'loading' | 'ready' | 'error'
+  historyError: string | null
+  entries: WalletMovement[]
+  entriesError: string | null
+  cancellingId: number | null
+  onCancelTicket: (ticketId: number) => Promise<void>
 }
 
 const emptyMatches: Match[] = []
@@ -53,14 +58,30 @@ export function HomePage({
   selections,
   onToggle,
   history,
-  onClearHistory,
+  historyStatus,
+  historyError,
+  entries,
+  entriesError,
+  cancellingId,
+  onCancelTicket,
 }: HomePageProps) {
   const [board, setBoard] = useState<BoardState>({ status: 'loading' })
+  const [now, setNow] = useState<number | null>(null)
   const title = navItems.find((item) => item.id === section)?.label ?? 'Início'
   const dateLabel = formatSaoPauloWindow(7)
   const showsMatches = section !== 'ranking' && section !== 'history'
   const matches = board.status === 'ready' ? board.matches : emptyMatches
   const competitions = board.status === 'ready' ? board.competitions : emptyCompetitions
+
+  useEffect(() => {
+    const update = () => setNow(Date.now())
+    const kick = window.setTimeout(update, 0)
+    const timer = window.setInterval(update, 30_000)
+    return () => {
+      window.clearTimeout(kick)
+      window.clearInterval(timer)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -144,7 +165,11 @@ export function HomePage({
   }
 
   function selectOutcome(match: Match, outcome: MarketOutcome) {
-    if (match.status !== 'live' && match.status !== 'upcoming') return
+    if (match.status !== 'upcoming') return
+    if (now !== null) {
+      const kickoff = new Date(match.kickoff).getTime()
+      if (!Number.isFinite(kickoff) || kickoff <= now) return
+    }
     onToggle({
       matchId: match.id,
       outcome,
@@ -181,8 +206,8 @@ export function HomePage({
       <div className="flex items-start gap-3 rounded-2xl border border-brand/30 bg-brand/10 px-4 py-3 text-sm">
         <Info size={18} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
         <p>
-          Ambiente demonstrativo. As partidas dos próximos 7 dias vêm da API. Odds, ranking e créditos
-          continuam fictícios e não representam cotações ou valores reais.
+          Ambiente demonstrativo. As partidas dos próximos 7 dias vêm da API. Odds e ranking continuam
+          fictícios. Os créditos virtuais ficam vinculados à conta.
         </p>
       </div>
 
@@ -222,6 +247,7 @@ export function HomePage({
       {board.status === 'ready' && (section === 'live' || (section === 'home' && visible.length > 0)) ? (
         <LiveHighlights
           matches={liveMatches}
+          now={now}
           competitionName={competitionName}
           selectedOutcome={selectedOutcome}
           onSelect={selectOutcome}
@@ -231,6 +257,7 @@ export function HomePage({
       {board.status === 'ready' && (section === 'home' || section === 'upcoming') ? (
         <UpcomingMatches
           matches={section === 'home' ? upcomingPreview : upcomingMatches}
+          now={now}
           hideWhenEmpty={section === 'home'}
           competitionName={competitionName}
           selectedOutcome={selectedOutcome}
@@ -243,7 +270,17 @@ export function HomePage({
       {section === 'ranking' ? <RankingBoard rows={visibleRanking} /> : null}
 
       {section === 'history' ? (
-        <HistoryBoard records={history} query={query} onClear={onClearHistory} />
+        <HistoryBoard
+          records={history}
+          entries={entries}
+          status={historyStatus}
+          error={historyError}
+          entriesError={entriesError}
+          query={query}
+          matches={matches}
+          cancellingId={cancellingId}
+          onCancel={onCancelTicket}
+        />
       ) : null}
 
       {section === 'competitions' ? (
@@ -255,6 +292,7 @@ export function HomePage({
                 kicker={group.competition.region}
                 title={group.competition.name}
                 matches={group.matches}
+                now={now}
                 competitionName={competitionName}
                 selectedOutcome={selectedOutcome}
                 onSelect={selectOutcome}
@@ -272,6 +310,7 @@ export function HomePage({
         <MatchList
           title={section === 'home' ? 'Todas as partidas' : 'Partidas'}
           matches={visible}
+          now={now}
           competitionName={competitionName}
           selectedOutcome={selectedOutcome}
           onSelect={selectOutcome}
@@ -279,8 +318,8 @@ export function HomePage({
       ) : null}
 
       <footer className="border-t border-line pt-4 text-xs leading-relaxed text-muted">
-        BET PLAY é uma simulação recreativa. As partidas dos próximos 7 dias vêm da API. Odds, ranking e
-        créditos são fictícios. Não há depósitos, saques, pagamentos ou prêmios.
+        BET PLAY é uma simulação recreativa. As partidas dos próximos 7 dias vêm da API. Odds e ranking
+        são fictícios. Os créditos virtuais ficam na conta. Não há depósitos, saques, pagamentos ou prêmios.
       </footer>
     </div>
   )

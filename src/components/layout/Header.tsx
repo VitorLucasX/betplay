@@ -1,15 +1,29 @@
-import { Coins, LogIn, Play, Search, X } from 'lucide-react'
-import { formatCredits } from '../../utils/format.ts'
+import { Coins, LogIn, LogOut, Play, Search, X } from 'lucide-react'
+import type { AccountBalance } from '../../hooks/useVirtualBalance.ts'
 
 type HeaderProps = {
   query: string
-  balance: number
+  balanceLabel: string
+  balanceState: AccountBalance['state']
+  username: string | null
+  authLoading: boolean
   onQueryChange: (value: string) => void
   onEnter: () => void
+  onLogout: () => void
   onHome: () => void
 }
 
-export function Header({ query, balance, onQueryChange, onEnter, onHome }: HeaderProps) {
+export function Header({
+  query,
+  balanceLabel,
+  balanceState,
+  username,
+  authLoading,
+  onQueryChange,
+  onEnter,
+  onLogout,
+  onHome,
+}: HeaderProps) {
   return (
     <div className="flex flex-wrap items-center gap-3 px-4 py-3 md:h-16 md:flex-nowrap md:py-0 lg:px-5">
       <button
@@ -55,27 +69,69 @@ export function Header({ query, balance, onQueryChange, onEnter, onHome }: Heade
       <div className="ml-auto flex items-center gap-2">
         <div
           className="flex items-center gap-2 rounded-xl border border-line bg-ink px-2.5 py-1.5"
-          title="Saldo de créditos fictícios para simulação"
+          title={authLoading ? 'Verificando a sessão' : balanceTitle(balanceState)}
         >
           <Coins size={16} className="text-brand" aria-hidden="true" />
           <div className="text-left leading-tight">
-            <p className="hidden text-[10px] font-medium tracking-wider text-muted uppercase sm:block">
-              Créditos fictícios
-            </p>
-            <p className="text-sm font-semibold tabular-nums" aria-live="polite">
-              {formatCredits(balance)}
+            {authLoading ? (
+              <p className="text-[10px] font-medium tracking-wider text-muted uppercase">sessão</p>
+            ) : balanceState === 'stale' ? (
+              <p className="text-[10px] font-medium tracking-wider text-muted uppercase">desatualizado</p>
+            ) : (
+              <p className="hidden text-[10px] font-medium tracking-wider text-muted uppercase sm:block">
+                Créditos fictícios
+              </p>
+            )}
+            <p
+              className="text-sm font-semibold tabular-nums"
+              aria-live="polite"
+              aria-busy={authLoading || balanceState === 'loading'}
+            >
+              {balanceLabel}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onEnter}
-          className="inline-flex items-center gap-2 rounded-xl bg-brand px-3 py-2 text-sm font-semibold text-ink hover:bg-brand-strong"
-        >
-          <LogIn size={16} aria-hidden="true" />
-          Entrar
-        </button>
+        {authLoading ? (
+          <span
+            aria-live="polite"
+            className="inline-flex h-10 min-w-24 items-center rounded-xl border border-line bg-ink px-3"
+          >
+            <span className="sr-only">Verificando sessão</span>
+            <span className="h-3 w-16 animate-pulse rounded bg-panel" />
+          </span>
+        ) : username ? (
+          <div className="flex items-center gap-2">
+            <span className="max-w-28 truncate text-sm font-semibold" title={username}>
+              {username}
+            </span>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm font-semibold text-paper hover:bg-panel"
+            >
+              <LogOut size={16} aria-hidden="true" />
+              Sair
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onEnter}
+            className="inline-flex items-center gap-2 rounded-xl bg-brand px-3 py-2 text-sm font-semibold text-ink hover:bg-brand-strong"
+          >
+            <LogIn size={16} aria-hidden="true" />
+            Entrar
+          </button>
+        )}
       </div>
     </div>
   )
+}
+
+function balanceTitle(state: AccountBalance['state']): string {
+  if (state === 'loading') return 'Carregando saldo da conta'
+  if (state === 'stale') return 'Saldo da última consulta bem-sucedida. A atualização falhou.'
+  if (state === 'error') return 'Saldo indisponível'
+  if (state === 'guest') return 'Entre para ver os créditos da conta'
+  return 'Créditos virtuais da conta'
 }

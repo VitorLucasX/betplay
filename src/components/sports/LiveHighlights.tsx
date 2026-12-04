@@ -4,6 +4,7 @@ import { SectionHeading } from './SectionHeading.tsx'
 
 type LiveHighlightsProps = {
   matches: Match[]
+  now: number | null
   hideWhenEmpty?: boolean
   competitionName: (competitionId: string) => string
   selectedOutcome: (matchId: string) => MarketOutcome | null
@@ -12,6 +13,7 @@ type LiveHighlightsProps = {
 
 export function LiveHighlights({
   matches,
+  now,
   hideWhenEmpty = false,
   competitionName,
   selectedOutcome,
@@ -32,6 +34,7 @@ export function LiveHighlights({
             <MatchCard
               key={match.id}
               match={match}
+              now={now}
               competitionName={competitionName(match.competitionId)}
               selectedOutcome={selectedOutcome(match.id)}
               onSelect={(outcome) => onSelect(match, outcome)}

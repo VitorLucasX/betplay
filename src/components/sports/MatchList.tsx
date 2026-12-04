@@ -6,6 +6,7 @@ type MatchListProps = {
   title: string
   kicker?: string
   matches: Match[]
+  now: number | null
   competitionName: (competitionId: string) => string
   selectedOutcome: (matchId: string) => MarketOutcome | null
   onSelect: (match: Match, outcome: MarketOutcome) => void
@@ -15,6 +16,7 @@ export function MatchList({
   title,
   kicker = 'Quadro',
   matches,
+  now,
   competitionName,
   selectedOutcome,
   onSelect,
@@ -36,6 +38,7 @@ export function MatchList({
             <MatchCard
               key={match.id}
               match={match}
+              now={now}
               competitionName={competitionName(match.competitionId)}
               selectedOutcome={selectedOutcome(match.id)}
               onSelect={(outcome) => onSelect(match, outcome)}

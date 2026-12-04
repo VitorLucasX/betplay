@@ -24,5 +24,5 @@ export const sectionDescriptions: Record<NavSection, string> = {
   live: 'Partidas em andamento neste momento.',
   upcoming: 'Jogos do dia que ainda vão começar.',
   ranking: 'Classificação demonstrativa, sem relação com resultados reais.',
-  history: 'Simulações fictícias registradas neste navegador.',
+  history: 'Bilhetes da conta, limitados aos últimos 100 registros.',
 }

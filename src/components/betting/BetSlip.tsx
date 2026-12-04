@@ -7,8 +7,11 @@ type BetSlipProps = {
   stakeInput: string
   totalOdd: number
   potentialReturn: number | null
-  balance: number
+  balanceLabel: string
   error: string | null
+  submitting: boolean
+  retrying: boolean
+  locked: boolean
   onStakeChange: (value: string) => void
   onRemove: (matchId: string) => void
   onClear: () => void
@@ -21,8 +24,11 @@ export function BetSlip({
   stakeInput,
   totalOdd,
   potentialReturn,
-  balance,
+  balanceLabel,
   error,
+  submitting,
+  retrying,
+  locked,
   onStakeChange,
   onRemove,
   onClear,
@@ -54,7 +60,7 @@ export function BetSlip({
 
         <p className="mb-4 text-sm text-muted">
           Saldo disponível{' '}
-          <span className="font-semibold text-paper tabular-nums">{formatCredits(balance)}</span>
+          <span className="font-semibold text-paper tabular-nums">{balanceLabel}</span>
         </p>
 
         {selections.length === 0 ? (
@@ -104,9 +110,10 @@ export function BetSlip({
           <input
             id="stake"
             value={stakeInput}
+            disabled={locked}
             onChange={(event) => onStakeChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') onSimulate()
+              if (event.key === 'Enter' && !submitting) onSimulate()
             }}
             inputMode="decimal"
             autoComplete="off"
@@ -114,10 +121,10 @@ export function BetSlip({
             placeholder="0,00"
             aria-invalid={error !== null}
             aria-describedby={error ? 'slip-error' : undefined}
-            className="w-full rounded-xl border border-line bg-ink px-3 py-3 text-lg font-semibold text-paper tabular-nums outline-none placeholder:text-muted"
+            className="w-full rounded-xl border border-line bg-ink px-3 py-3 text-lg font-semibold text-paper tabular-nums outline-none placeholder:text-muted disabled:opacity-70"
           />
         </label>
-        <p className="text-xs text-muted">Somente créditos fictícios. Nada será cobrado.</p>
+        <p className="text-xs text-muted">Créditos virtuais da conta. Nada será cobrado.</p>
 
         <dl className="space-y-2 text-sm">
           <div className="flex items-center justify-between gap-3">
@@ -138,7 +145,7 @@ export function BetSlip({
           </div>
         </dl>
         <p className="text-xs leading-relaxed text-muted">
-          Retorno potencial = créditos × odd total. Estimativa, sem crédito de prêmio.
+          Estimativa do cupom. A odd, o retorno e o saldo oficiais são os confirmados na conta.
         </p>
 
         {error ? (
@@ -150,9 +157,11 @@ export function BetSlip({
         <button
           type="button"
           onClick={onSimulate}
-          className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-ink hover:bg-brand-strong"
+          disabled={submitting}
+          aria-busy={submitting}
+          className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-ink hover:bg-brand-strong disabled:cursor-wait disabled:opacity-70"
         >
-          Simular aposta
+          {submitting ? 'Enviando...' : retrying ? 'Tentar novamente' : 'Simular aposta'}
         </button>
         <button
           type="button"

@@ -81,13 +81,21 @@ export interface BetSelection {
   competitionName: string
 }
 
+export interface ReceiptSelection {
+  fixtureId: number
+  matchLabel: string
+  outcomeLabel: string
+  odd: string
+}
+
 export interface SimulationReceipt {
-  createdAt: string
-  selections: BetSelection[]
-  stake: number
-  totalOdd: number
-  potentialReturn: number
-  balanceAfter: number
+  ticketId: number
+  createdAt: string | null
+  selections: ReceiptSelection[]
+  stake: string
+  totalOdd: string
+  potentialReturn: string
+  balanceAfter: string | null
 }
 
 export interface RankingRow {

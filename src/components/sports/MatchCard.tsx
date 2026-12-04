@@ -13,6 +13,7 @@ import { TeamBadge } from './TeamBadge.tsx'
 type MatchCardProps = {
   match: Match
   competitionName: string
+  now: number | null
   selectedOutcome: MarketOutcome | null
   onSelect: (outcome: MarketOutcome) => void
   variant: 'tile' | 'row'
@@ -21,11 +22,15 @@ type MatchCardProps = {
 export function MatchCard({
   match,
   competitionName,
+  now,
   selectedOutcome,
   onSelect,
   variant,
 }: MatchCardProps) {
-  const openForSelection = match.status === 'live' || match.status === 'upcoming'
+  const kickoffTime = new Date(match.kickoff).getTime()
+  const stillAhead = now === null || (Number.isFinite(kickoffTime) && kickoffTime > now)
+  const openForSelection = match.status === 'upcoming' && stillAhead
+  const showOdds = match.status === 'live' || match.status === 'upcoming'
   const odds = (
     <div className="grid grid-cols-3 gap-2">
       {MARKET_OUTCOMES.map((outcome) => (
@@ -35,6 +40,7 @@ export function MatchCard({
           description={`${OUTCOME_LABEL[outcome]} em ${match.homeTeam.name} x ${match.awayTeam.name}`}
           odd={match.odds[outcome]}
           selected={selectedOutcome === outcome}
+          disabled={!openForSelection}
           onSelect={() => onSelect(outcome)}
         />
       ))}
@@ -52,7 +58,7 @@ export function MatchCard({
           <TeamLine team={match.awayTeam} score={shownScore(match, 'away')} />
           <StatusLine match={match} competitionName={competitionName} />
         </div>
-        {openForSelection ? <div className="sm:w-[276px]">{odds}</div> : null}
+        {showOdds ? <div className="sm:w-[276px]">{odds}</div> : null}
       </article>
     )
   }
@@ -66,7 +72,7 @@ export function MatchCard({
         <TeamLine team={match.homeTeam} score={shownScore(match, 'home')} featured />
         <TeamLine team={match.awayTeam} score={shownScore(match, 'away')} featured />
       </div>
-      {openForSelection ? <div className="mt-4">{odds}</div> : null}
+      {showOdds ? <div className="mt-4">{odds}</div> : null}
     </article>
   )
 }

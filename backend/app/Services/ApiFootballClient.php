@@ -13,6 +13,8 @@ class ApiFootballClient
 {
     private const DAILY_LIMIT = 90;
 
+    private const MINUTE_LIMIT = 8;
+
     private const FIXTURE_WINDOW_DAYS = 7;
 
     private const FIXTURE_TIMEZONE = 'America/Sao_Paulo';
@@ -104,6 +106,65 @@ class ApiFootballClient
     }
 
     /**
+     * Partida pelo ID, fora do cache de 30 minutos do quadro.
+     * O status curto original da API fica em `short`.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function fixture(int $id): ?array
+    {
+        if ($id < 1) {
+            return null;
+        }
+
+        $response = $this->fetch('fixtures', [
+            'id' => (string) $id,
+        ], 8);
+
+        $item = $response[0] ?? null;
+
+        if (! is_array($item)) {
+            return null;
+        }
+
+        $mapped = $this->mapFixture($item);
+
+        if ($mapped === null) {
+            return null;
+        }
+
+        $allowed = array_flip(self::ALLOWED_COMPETITION_IDS);
+
+        if (! isset($allowed[(int) ($mapped['competition']['id'] ?? 0)])) {
+            return null;
+        }
+
+        $fixture = is_array($item['fixture'] ?? null) ? $item['fixture'] : [];
+        $status = is_array($fixture['status'] ?? null) ? $fixture['status'] : [];
+        $goals = is_array($item['goals'] ?? null) ? $item['goals'] : [];
+        $score = is_array($item['score'] ?? null) ? $item['score'] : [];
+        $teams = is_array($item['teams'] ?? null) ? $item['teams'] : [];
+        $home = is_array($teams['home'] ?? null) ? $teams['home'] : [];
+        $away = is_array($teams['away'] ?? null) ? $teams['away'] : [];
+        $mapped['short'] = (string) ($status['short'] ?? '');
+        $mapped['regulation'] = $this->scorePair($score['fulltime'] ?? null);
+        $mapped['halftime'] = $this->scorePair($score['halftime'] ?? null);
+        $mapped['extratime'] = $this->scorePair($score['extratime'] ?? null);
+        $mapped['penalty'] = $this->scorePair($score['penalty'] ?? null);
+        $mapped['goals'] = [
+            'home' => $this->mapScore($goals['home'] ?? null),
+            'away' => $this->mapScore($goals['away'] ?? null),
+        ];
+        $mapped['winner'] = [
+            'home' => is_bool($home['winner'] ?? null) ? $home['winner'] : null,
+            'away' => is_bool($away['winner'] ?? null) ? $away['winner'] : null,
+        ];
+        $mapped['updated_at'] = $this->mapInstant($fixture['updated_at'] ?? $fixture['updated'] ?? null);
+
+        return $mapped;
+    }
+
+    /**
      * @param  array<string, string>  $query
      * @param  callable(array<int, mixed>): list<array<string, mixed>>  $map
      * @return list<array<string, mixed>>
@@ -172,11 +233,17 @@ class ApiFootballClient
             throw new ApiFootballException('A chave da API-Football não está configurada.', 503);
         }
 
-        if (! $this->reserveQuota()) {
+        $quota = $this->reserveQuota();
+
+        if ($quota === 'day') {
             throw new ApiFootballException(
                 'Limite diário da API-Football atingido e não há dados em cache.',
                 429,
             );
+        }
+
+        if ($quota === 'minute') {
+            throw new ApiFootballException('Limite por minuto da API-Football atingido.', 429);
         }
 
         try {
@@ -214,23 +281,32 @@ class ApiFootballClient
         return $body['response'];
     }
 
-    private function reserveQuota(): bool
+    private function reserveQuota(): string
     {
         $key = 'api-football:quota:'.now()->toDateString();
+        $minuteKey = 'api-football:quota:minute:'.now()->format('YmdHi');
         $expiresAt = now()->endOfDay();
+        $minuteExpiresAt = now()->addMinute()->startOfMinute();
 
         try {
-            return $this->store()->withoutOverlapping('api-football:quota', function () use ($key, $expiresAt): bool {
+            return $this->store()->withoutOverlapping('api-football:quota', function () use ($key, $minuteKey, $expiresAt, $minuteExpiresAt): string {
                 $current = $this->store()->get($key, 0);
                 $current = is_numeric($current) ? (int) $current : 0;
+                $minute = $this->store()->get($minuteKey, 0);
+                $minute = is_numeric($minute) ? (int) $minute : 0;
 
                 if ($current >= self::DAILY_LIMIT) {
-                    return false;
+                    return 'day';
+                }
+
+                if ($minute >= self::MINUTE_LIMIT) {
+                    return 'minute';
                 }
 
                 $this->store()->put($key, $current + 1, $expiresAt);
+                $this->store()->put($minuteKey, $minute + 1, $minuteExpiresAt);
 
-                return true;
+                return 'ok';
             }, 10, 5);
         } catch (LockTimeoutException) {
             throw new ApiFootballException(
@@ -575,7 +651,7 @@ class ApiFootballClient
     private function mapScore(mixed $value): ?int
     {
         if (is_int($value)) {
-            return $value;
+            return $value >= 0 ? $value : null;
         }
 
         if (is_string($value) && preg_match('/^\d+$/', $value) === 1) {
@@ -583,5 +659,33 @@ class ApiFootballClient
         }
 
         return null;
+    }
+
+    /**
+     * @return array{home: int|null, away: int|null}
+     */
+    private function scorePair(mixed $node): array
+    {
+        if (! is_array($node)) {
+            return ['home' => null, 'away' => null];
+        }
+
+        return [
+            'home' => $this->mapScore($node['home'] ?? null),
+            'away' => $this->mapScore($node['away'] ?? null),
+        ];
+    }
+
+    private function mapInstant(mixed $value): ?string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return \Carbon\CarbonImmutable::parse($value)->toIso8601String();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

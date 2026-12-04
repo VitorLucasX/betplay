@@ -42,7 +42,7 @@ export function Sidebar({ section, variant, onSelect }: SidebarProps) {
       </nav>
       <div className="mt-auto px-3 pb-4">
         <p className="rounded-2xl border border-line bg-ink/60 px-3 py-3 text-xs leading-relaxed text-muted">
-          Simulação recreativa. Partidas, odds e créditos são fictícios. Não há dinheiro real.
+          Simulação recreativa. Partidas e odds são fictícias. Os créditos virtuais ficam na conta. Não há dinheiro real.
         </p>
       </div>
     </div>

@@ -44,6 +44,13 @@ export function formatCredits(value: number): string {
   return creditFormat.format(value)
 }
 
+export function formatDecimal(value: string): string {
+  const match = /^(\d+)\.(\d{2})$/.exec(value)
+  if (!match) return value
+  const whole = match[1].replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `${whole},${match[2]}`
+}
+
 export function formatOdd(value: number): string {
   return oddFormat.format(value)
 }
