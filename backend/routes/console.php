@@ -12,3 +12,13 @@ Schedule::command('bets:settle')
     ->everyMinute()
     ->withoutOverlapping(5)
     ->onOneServer();
+
+Schedule::command('odds:refresh')
+    ->everyThreeHours()
+    ->withoutOverlapping(10)
+    ->onOneServer();
+
+Schedule::command('seasons:close')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->onOneServer();

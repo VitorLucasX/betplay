@@ -1,8 +1,5 @@
-import type { ApiCompetition, ApiFixture, ApiFixtureSide } from '../services/api.ts'
-import type { Competition, Match, MatchOdds, Team } from '../types/index.ts'
-import { oddsByMatchId } from './odds.ts'
-
-const fictionalOdds = Object.values(oddsByMatchId)
+import type { ApiCompetition, ApiFixture, ApiFixtureSide, ApiPrematchOdds } from '../services/api.ts'
+import type { Competition, LivePhase, MarketState, Match, MatchOdds, Team } from '../types/index.ts'
 
 const teamColors = [
   ['#1f8a4c', '#b7ebc9'],
@@ -21,27 +18,71 @@ const teamColors = [
 
 const abbreviatedWords = new Set(['fc', 'sc', 'ec', 'ac', 'cf', 'de', 'da', 'do', 'dos', 'das'])
 
+const MAX_LIVE_MATCHES = 4
+
 export function boardFromApi(catalog: ApiCompetition[], fixtures: ApiFixture[]): {
   matches: Match[]
   competitions: Competition[]
+  highlights: Match[]
+  liveMatches: Match[]
+  liveCompetitions: Competition[]
+  namedCompetitions: Competition[]
 } {
   const allowedIds = new Set(catalog.map((item) => String(item.id)))
-  const source = (allowedIds.size === 0
-    ? fixtures
-    : fixtures.filter((fixture) => allowedIds.has(String(fixture.competition.id)))
-  ).filter((fixture) => isOpenFixture(fixture))
-  const matches = source.map((fixture) => toMatch(fixture))
+  const allowedSource = fixtures.filter((fixture) => {
+    if (!isBoardFixture(fixture)) return false
+    if (allowedIds.size === 0) return true
+    return allowedIds.has(String(fixture.competition.id))
+  })
+  const foreignSource = fixtures.filter((fixture) => {
+    if (fixture.status !== 'live' || !isBoardFixture(fixture)) return false
+    if (allowedIds.size === 0) return false
+    return !allowedIds.has(String(fixture.competition.id))
+  })
+  const matches = allowedSource.map((fixture) => toMatch(fixture))
+  const foreign = foreignSource.map((fixture) => toMatch(fixture))
   matches.sort(compareMatches)
+  foreign.sort(compareMatches)
+  const ourLive = matches.filter((match) => match.status === 'live')
+  const liveMatches = ourLive.length > 0 ? ourLive : foreign
+  const highlights = ourLive.length > 0 ? ourLive : foreign.slice(0, MAX_LIVE_MATCHES)
   const competitions = catalog.length > 0
-    ? catalog.map((item) => ({
-        id: String(item.id),
-        name: item.name,
-        region: item.country || 'Internacional',
-      }))
-    : competitionsFromFixtures(source)
+    ? catalogCompetitions(catalog)
+    : competitionsFromFixtures(allowedSource)
+  const liveSource = ourLive.length > 0
+    ? allowedSource.filter((fixture) => fixture.status === 'live')
+    : foreignSource
+  const liveCompetitions = competitionsFromFixtures(liveSource)
+  const namedCompetitions = mergeCompetitions(
+    competitions,
+    competitionsFromFixtures([...allowedSource, ...foreignSource]),
+  )
 
   disambiguate(competitions)
-  return { matches, competitions }
+  disambiguate(liveCompetitions)
+  disambiguate(namedCompetitions)
+  return { matches, competitions, highlights, liveMatches, liveCompetitions, namedCompetitions }
+}
+
+function catalogCompetitions(catalog: ApiCompetition[]): Competition[] {
+  return catalog.map((item) => ({
+    id: String(item.id),
+    name: item.name,
+    region: item.country || 'Internacional',
+  }))
+}
+
+function mergeCompetitions(base: Competition[], extra: Competition[]): Competition[] {
+  const merged = base.map((competition) => ({ ...competition }))
+  const seen = new Set(merged.map((competition) => competition.id))
+
+  for (const competition of extra) {
+    if (seen.has(competition.id)) continue
+    seen.add(competition.id)
+    merged.push(competition)
+  }
+
+  return merged
 }
 
 function competitionsFromFixtures(fixtures: ApiFixture[]): Competition[] {
@@ -88,7 +129,7 @@ export function matchSearchText(match: Match, competitionName: string): string {
   ].join(' ')
 }
 
-function isOpenFixture(fixture: ApiFixture): boolean {
+function isBoardFixture(fixture: ApiFixture): boolean {
   if (fixture.status === 'live') return true
   if (fixture.status !== 'scheduled') return false
   const kickoff = new Date(fixture.kickoff).getTime()
@@ -102,21 +143,72 @@ function compareMatches(left: Match, right: Match): number {
   return new Date(left.kickoff).getTime() - new Date(right.kickoff).getTime()
 }
 
+function isLivePhase(phase: LivePhase | null | undefined): phase is LivePhase {
+  return phase === 'play' || phase === 'break' || phase === 'penalties' || phase === 'interrupted'
+}
+
 function toMatch(fixture: ApiFixture): Match {
+  const presentation = presentOdds(fixture)
   const base = {
     id: String(fixture.id),
     competitionId: String(fixture.competition.id),
     homeTeam: toTeam(fixture.home),
     awayTeam: toTeam(fixture.away),
     kickoff: fixture.kickoff,
-    odds: fictionalOddsFor(String(fixture.id)),
-    fictional: true as const,
+    odds: presentation.odds,
+    market: presentation.market,
   }
 
-  if (fixture.status === 'live') return { ...base, status: 'live', score: fixture.score }
+  if (fixture.status === 'live') {
+    return {
+      ...base,
+      status: 'live',
+      score: fixture.score,
+      ...(typeof fixture.minute === 'number' ? { minute: fixture.minute } : {}),
+      ...(isLivePhase(fixture.phase) ? { phase: fixture.phase } : {}),
+      ...(typeof fixture.clocked_at === 'string' && fixture.clocked_at !== '' ? { clockedAt: fixture.clocked_at } : {}),
+    }
+  }
   if (fixture.status === 'finished') return { ...base, status: 'finished', score: fixture.score }
   if (fixture.status === 'cancelled') return { ...base, status: 'cancelled' }
   return { ...base, status: 'upcoming' }
+}
+
+function presentOdds(fixture: ApiFixture): { odds: MatchOdds | null; market: MarketState } {
+  const kickoff = new Date(fixture.kickoff).getTime()
+  const started = Number.isFinite(kickoff) && kickoff <= Date.now()
+  const closed = fixture.betting === 'closed'
+    || fixture.status === 'live'
+    || fixture.status === 'finished'
+    || fixture.status === 'cancelled'
+    || (fixture.status === 'scheduled' && started)
+
+  if (closed) return { odds: null, market: 'closed' }
+
+  const odds = parseOdds(fixture.odds)
+  if (odds && (fixture.betting === 'open' || fixture.betting === undefined)) {
+    return { odds, market: 'open' }
+  }
+
+  return { odds: null, market: 'unavailable' }
+}
+
+function parseOdds(odds: ApiPrematchOdds | null | undefined): MatchOdds | null {
+  if (!odds) return null
+  const home = Number(odds.home)
+  const draw = Number(odds.draw)
+  const away = Number(odds.away)
+  if (![home, draw, away].every((price) => Number.isFinite(price) && price > 1)) return null
+
+  return {
+    home,
+    draw,
+    away,
+    bookmaker: odds.bookmaker.name,
+    updatedAt: odds.updated_at,
+    market: odds.market,
+    origin: 'prematch',
+  }
 }
 
 function toTeam(side: ApiFixtureSide): Team {
@@ -154,14 +246,4 @@ function abbreviate(name: string): string {
   }
 
   return (source[0] ?? 'FC').slice(0, 3).toLocaleUpperCase('pt-BR')
-}
-
-function fictionalOddsFor(id: string): MatchOdds {
-  let hash = 0
-
-  for (let index = 0; index < id.length; index += 1) {
-    hash = (hash * 31 + id.charCodeAt(index)) >>> 0
-  }
-
-  return fictionalOdds[hash % fictionalOdds.length] ?? fictionalOdds[0]
 }

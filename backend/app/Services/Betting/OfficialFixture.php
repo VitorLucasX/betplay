@@ -7,6 +7,17 @@ use Carbon\CarbonImmutable;
 final class OfficialFixture
 {
     /**
+     * Tolerância de AWD/WO com placar inconsistente.
+     *
+     * A API-Football documenta `fixture.date` como o horário oficial da partida
+     * (ISO-8601 com offset). Esse valor chega aqui em `kickoff`. A anulação
+     * ocorre quando o instante atual é maior ou igual a esse kickoff mais 72
+     * horas. A comparação usa o timestamp absoluto, não o texto nem o fuso
+     * da máquina. Kickoff ausente ou sem offset continua em espera.
+     */
+    public const AWARDED_INCONSISTENT_GRACE_HOURS = 72;
+
+    /**
      * O mercado result usa o placar do tempo regulamentar (`score.fulltime`).
      * Em AET e PEN, `goals` inclui a prorrogação e `score.penalty` é a disputa
      * de pênaltis. Nenhum dos dois decide a seleção.
@@ -47,8 +58,14 @@ final class OfficialFixture
             return self::withAction($decision, 'grade');
         }
 
-        if (in_array($short, ['AWD', 'WO'], true) && self::awardedScoreIsReliable($fixture, $home, $away)) {
-            return self::withAction($decision, 'grade');
+        if (in_array($short, ['AWD', 'WO'], true)) {
+            if (self::awardedScoreIsReliable($fixture, $home, $away)) {
+                return self::withAction($decision, 'grade');
+            }
+
+            if (self::awardedGraceHasElapsed($fixture)) {
+                return self::withAction($decision, 'void');
+            }
         }
 
         return $decision;
@@ -93,6 +110,22 @@ final class OfficialFixture
         }
 
         return self::winnerAgrees($fixture, $home, $away);
+    }
+
+    /**
+     * @param  array<string, mixed>  $fixture
+     */
+    private static function awardedGraceHasElapsed(array $fixture): bool
+    {
+        $kickoff = self::kickoff($fixture['kickoff'] ?? null);
+
+        if ($kickoff === null) {
+            return false;
+        }
+
+        $deadline = $kickoff->addHours(self::AWARDED_INCONSISTENT_GRACE_HOURS);
+
+        return CarbonImmutable::now()->greaterThanOrEqualTo($deadline);
     }
 
     /**
@@ -173,5 +206,18 @@ final class OfficialFixture
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Exige offset explícito (`Z` ou `±hh:mm`) para não interpretar o texto
+     * no fuso configurado na máquina.
+     */
+    private static function kickoff(mixed $value): ?CarbonImmutable
+    {
+        if (! is_string($value) || preg_match('/(?:Z|[+-]\d{2}:\d{2})$/i', trim($value)) !== 1) {
+            return null;
+        }
+
+        return self::instant($value);
     }
 }

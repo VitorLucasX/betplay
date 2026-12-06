@@ -23,13 +23,13 @@ export function UpcomingMatches({
 
   return (
     <section>
-      <SectionHeading kicker="Agenda" title="Próximos jogos" aside="Odds fictícias" />
+      <SectionHeading kicker="Agenda" title="Próximos jogos" aside="Cotações pré-jogo" />
       {matches.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
           Nenhum jogo futuro com os filtros atuais.
         </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="overflow-hidden rounded-2xl border border-line bg-graphite">
           {matches.map((match) => (
             <MatchCard
               key={match.id}

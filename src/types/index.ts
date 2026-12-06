@@ -14,10 +14,16 @@ export interface Competition {
   region: string
 }
 
+export type MarketState = 'open' | 'closed' | 'unavailable'
+
 export interface MatchOdds {
   home: number
   draw: number
   away: number
+  bookmaker: string
+  updatedAt: string
+  market: string
+  origin: 'prematch'
 }
 
 interface MatchBase {
@@ -26,8 +32,8 @@ interface MatchBase {
   homeTeam: Team
   awayTeam: Team
   kickoff: string
-  odds: MatchOdds
-  fictional: true
+  odds: MatchOdds | null
+  market: MarketState
 }
 
 export interface MatchScore {
@@ -35,9 +41,13 @@ export interface MatchScore {
   away: number | null
 }
 
+export type LivePhase = 'play' | 'break' | 'penalties' | 'interrupted'
+
 export interface LiveMatch extends MatchBase {
   status: 'live'
   minute?: number
+  phase?: LivePhase
+  clockedAt?: string
   score: MatchScore
 }
 
@@ -79,6 +89,8 @@ export interface BetSelection {
   outcomeLabel: string
   matchLabel: string
   competitionName: string
+  bookmaker?: string
+  updatedAt?: string
 }
 
 export interface ReceiptSelection {
@@ -86,6 +98,7 @@ export interface ReceiptSelection {
   matchLabel: string
   outcomeLabel: string
   odd: string
+  bookmaker?: string
 }
 
 export interface SimulationReceipt {
@@ -100,13 +113,20 @@ export interface SimulationReceipt {
 
 export interface RankingRow {
   position: number
-  team: Team
-  played: number
-  wins: number
-  draws: number
-  losses: number
-  goalsFor: number
-  goalsAgainst: number
+  userId: number
+  username: string
+  avatar: string | null
+  state: string | null
+  points: string
+  hits: number
+  settled: number
+  you: boolean
+  ranked: {
+    tier: number
+    patent: string
+    division: number | null
+    label: string
+  } | null
 }
 
-export type NavSection = 'home' | 'football' | 'competitions' | 'live' | 'upcoming' | 'ranking' | 'history'
+export type NavSection = 'home' | 'football' | 'competitions' | 'live' | 'upcoming' | 'ranking' | 'seasons' | 'dashboard' | 'achievements' | 'history' | 'profile' | 'admin'

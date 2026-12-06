@@ -13,6 +13,7 @@ use App\Services\Betting\Credits;
 use App\Services\Betting\FixtureLookup;
 use App\Services\Betting\FixtureQuote;
 use App\Services\Betting\PlaceTicket;
+use App\Services\Betting\PrematchQuote;
 use App\Services\Betting\SelectionOdds;
 use App\Services\Betting\WalletLedger;
 use Carbon\CarbonImmutable;
@@ -20,6 +21,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Tests\Support\ArrayFixtureLookup;
+use Tests\Support\FixedSelectionOdds;
 use Tests\TestCase;
 
 class BettingTest extends TestCase
@@ -27,6 +29,8 @@ class BettingTest extends TestCase
     use RefreshDatabase;
 
     private User $user;
+
+    private int $idempotencySequence = 0;
 
     protected function setUp(): void
     {
@@ -37,6 +41,10 @@ class BettingTest extends TestCase
             $this->quote(1557496),
             $this->quote(1575239, home: 'Bayern München', away: 'SC Paderborn 07', competition: 'Bundesliga', competitionId: 78),
         ]);
+        $this->app->instance(SelectionOdds::class, new FixedSelectionOdds([
+            1557496 => ['home' => '1.22', 'draw' => '5.80', 'away' => '9.40'],
+            1575239 => ['home' => '2.25', 'draw' => '3.40', 'away' => '2.80'],
+        ]));
     }
 
     public function test_new_user_receives_a_wallet_with_the_initial_credit(): void
@@ -53,6 +61,7 @@ class BettingTest extends TestCase
             'email' => 'caixa@example.com',
             'password' => 'senha-segura',
             'password_confirmation' => 'senha-segura',
+            'state' => 'SP',
         ])->assertCreated();
 
         $registered = User::query()->where('username', 'caixa')->firstOrFail();
@@ -68,7 +77,7 @@ class BettingTest extends TestCase
         $this->act();
 
         $response = $this->postJson('/api/tickets', $this->slip([
-            ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home', 'odd' => '99.00'],
+            ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home', 'odd' => '1.22'],
         ], '10.00', ['total_odd' => '50.00', 'potential_return' => '500.00']));
 
         $response->assertCreated()
@@ -86,6 +95,8 @@ class BettingTest extends TestCase
             ->assertJsonPath('selections.0.selection', 'home')
             ->assertJsonPath('selections.0.line', null)
             ->assertJsonPath('selections.0.odd', '1.22')
+            ->assertJsonPath('selections.0.bookmaker_name', 'Casa de teste')
+            ->assertJsonPath('selections.0.odds_origin', 'prematch')
             ->assertJsonPath('selections.0.status', 'pendente')
             ->assertJsonPath('selections.0.result', null);
 
@@ -101,6 +112,22 @@ class BettingTest extends TestCase
             ->assertJsonPath('data.1.balance_after', '2500.00');
         $this->getJson('/api/tickets')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $response->json('id'));
         $this->getJson('/api/tickets/'.$response->json('id'))->assertOk()->assertJsonPath('potential_return', '12.20');
+    }
+
+    public function test_a_manipulated_odd_is_rejected_without_a_debit(): void
+    {
+        $this->act();
+
+        $this->postJson('/api/tickets', $this->slip([
+            ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home', 'odd' => '99.00'],
+        ]))->assertConflict()
+            ->assertJsonPath('message', 'A cotação mudou. Atualize o cupom antes de confirmar.')
+            ->assertJsonPath('odds.0.fixture_id', 1557496)
+            ->assertJsonPath('odds.0.selection', 'home')
+            ->assertJsonPath('odds.0.odd', '1.22');
+
+        $this->assertBalance('2500.00');
+        $this->assertSame(0, Ticket::query()->count());
     }
 
     public function test_multiple_ticket_multiplies_the_selection_odds(): void
@@ -262,9 +289,18 @@ class BettingTest extends TestCase
         $this->act();
         $this->app->instance(SelectionOdds::class, new class implements SelectionOdds
         {
-            public function price(int $fixtureId, string $selection): string
+            public function quote(int $fixtureId, bool $refresh = false): ?PrematchQuote
             {
-                return '1000.00';
+                return new PrematchQuote(
+                    fixtureId: $fixtureId,
+                    home: '1000.00',
+                    draw: '1000.00',
+                    away: '1000.00',
+                    bookmakerId: 1,
+                    bookmakerName: 'Casa de teste',
+                    market: 'Match Winner',
+                    updatedAt: CarbonImmutable::now(),
+                );
             }
         });
 
@@ -473,8 +509,63 @@ class BettingTest extends TestCase
 
         $body['selections'][0]['selection'] = 'away';
         $this->withHeader('Idempotency-Key', 'bet-1')->postJson('/api/tickets', $body)->assertConflict();
+        $body['selections'][0]['selection'] = 'home';
+        $body['selections'][0]['odd'] = '9.99';
+        $body['stake'] = '11.00';
+        $this->withHeader('Idempotency-Key', 'bet-1')->postJson('/api/tickets', $body)->assertConflict();
         $this->assertBalance('2490.00');
         $this->assertSame(1, Ticket::query()->count());
+        $this->assertSame(1, WalletEntry::query()->where('type', WalletEntryType::StakeDebit)->count());
+    }
+
+    public function test_a_ticket_requires_an_idempotency_key(): void
+    {
+        $this->act();
+
+        parent::postJson('/api/tickets', $this->slip([
+            ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home'],
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['idempotency_key']);
+
+        $this->assertBalance('2500.00');
+        $this->assertSame(0, Ticket::query()->count());
+    }
+
+    public function test_a_blank_or_invalid_idempotency_key_is_rejected(): void
+    {
+        $this->act();
+        $body = $this->slip([
+            ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home'],
+        ]);
+
+        foreach (['   ', 'chave invalida', str_repeat('a', 81)] as $key) {
+            $this->withHeader('Idempotency-Key', $key)
+                ->postJson('/api/tickets', $body)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['idempotency_key']);
+        }
+
+        $this->assertBalance('2500.00');
+        $this->assertSame(0, Ticket::query()->count());
+    }
+
+    public function test_different_users_can_use_the_same_idempotency_key(): void
+    {
+        $this->act();
+        $body = $this->slip([
+            ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home'],
+        ]);
+
+        $first = $this->withHeader('Idempotency-Key', 'shared-key')->postJson('/api/tickets', $body)->assertCreated();
+
+        $other = User::factory()->create();
+        $this->actingAs($other);
+        $second = $this->withHeader('Idempotency-Key', 'shared-key')->postJson('/api/tickets', $body)->assertCreated();
+
+        $this->assertNotSame($first->json('id'), $second->json('id'));
+        $this->assertBalance('2490.00');
+        $this->assertBalance('2490.00', $other);
+        $this->assertSame(2, Ticket::query()->count());
+        $this->assertSame(2, WalletEntry::query()->where('type', WalletEntryType::StakeDebit)->count());
     }
 
     public function test_ledger_rejects_duplicate_debit_and_duplicate_win_credit(): void
@@ -518,8 +609,8 @@ class BettingTest extends TestCase
 
         try {
             app(PlaceTicket::class)->place($this->user, '10.00', [
-                ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home'],
-            ], null);
+                ['fixture_id' => 1557496, 'market' => 'result', 'selection' => 'home', 'odd' => '1.22'],
+            ], 'rollback-1');
             $this->fail('A falha deveria desfazer o bilhete.');
         } catch (RuntimeException $exception) {
             $this->assertSame('falha', $exception->getMessage());
@@ -557,6 +648,31 @@ class BettingTest extends TestCase
     private function act(): void
     {
         $this->actingAs($this->user);
+    }
+
+    public function postJson($uri, array $data = [], array $headers = [], $options = 0)
+    {
+        if ($uri === '/api/tickets' && $this->idempotencyHeader($headers) === null) {
+            $headers['Idempotency-Key'] = 'test-'.$this->user->id.'-'.(++$this->idempotencySequence);
+        }
+
+        return parent::postJson($uri, $data, $headers, $options);
+    }
+
+    /**
+     * @param  array<string, mixed>  $headers
+     */
+    private function idempotencyHeader(array $headers): ?string
+    {
+        foreach ([$headers, $this->defaultHeaders] as $source) {
+            foreach ($source as $name => $value) {
+                if (strcasecmp((string) $name, 'Idempotency-Key') === 0) {
+                    return is_string($value) ? $value : '';
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -617,6 +733,21 @@ class BettingTest extends TestCase
      */
     private function slip(array $selections, string $stake = '10.00', array $extra = []): array
     {
+        $odds = app(SelectionOdds::class);
+
+        foreach ($selections as $index => $selection) {
+            if (isset($selection['odd']) && $selection['odd'] !== '') {
+                continue;
+            }
+
+            $quote = $odds->quote((int) ($selection['fixture_id'] ?? 0));
+            $odd = $quote?->odd((string) ($selection['selection'] ?? ''));
+
+            if (is_string($odd)) {
+                $selections[$index]['odd'] = $odd;
+            }
+        }
+
         return ['stake' => $stake, 'selections' => $selections, ...$extra];
     }
 

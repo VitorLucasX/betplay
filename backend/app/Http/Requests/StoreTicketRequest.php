@@ -22,6 +22,7 @@ class StoreTicketRequest extends FormRequest
             'selections.*.fixture_id' => ['required', 'integer', 'min:1'],
             'selections.*.market' => ['required', 'string', 'in:result'],
             'selections.*.selection' => ['required', 'string', 'in:home,draw,away'],
+            'selections.*.odd' => ['required', 'regex:/^\d+\.\d{2}$/'],
             'selections.*.line' => ['nullable'],
         ];
     }
@@ -42,6 +43,8 @@ class StoreTicketRequest extends FormRequest
             'selections.*.market.in' => 'Mercado inválido.',
             'selections.*.selection.required' => 'Informe a seleção.',
             'selections.*.selection.in' => 'Seleção inválida.',
+            'selections.*.odd.required' => 'Informe a odd.',
+            'selections.*.odd.regex' => 'A odd informada é inválida.',
         ];
     }
 }

@@ -3,7 +3,6 @@
 namespace Tests\Unit;
 
 use App\Services\Betting\Credits;
-use App\Services\Betting\FictionalOdds;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -60,11 +59,11 @@ class CreditsTest extends TestCase
         Credits::parse('10.555');
     }
 
-    public function test_fictional_odds_match_the_frontend_hash(): void
+    public function test_round_half_up_canonicalizes_bookmaker_prices(): void
     {
-        $this->assertSame('1.22', FictionalOdds::price(1557496, 'home'));
-        $this->assertSame('5.80', FictionalOdds::price(1557496, 'draw'));
-        $this->assertSame('9.40', FictionalOdds::price(1557496, 'away'));
-        $this->assertSame('2.25', FictionalOdds::price(1575239, 'home'));
+        $this->assertSame('1.08', Credits::roundHalfUp('1.083'));
+        $this->assertSame('2.63', Credits::roundHalfUp('2.625'));
+        $this->assertSame('9.50', Credits::roundHalfUp('9.5'));
+        $this->assertSame('1.00', Credits::roundHalfUp('1.004'));
     }
 }

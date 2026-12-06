@@ -3,6 +3,7 @@ import type { WalletMovement } from '../../services/api.ts'
 import type { Match } from '../../types/index.ts'
 import { TICKET_STATUS_LABEL, TICKET_STATUSES, type SimulationRecord, type TicketStatus } from '../../types/history.ts'
 import { formatDateTime, formatDecimal, isSameSaoPauloDay } from '../../utils/format.ts'
+import { LoadingSpinner } from '../layout/LoadingSpinner.tsx'
 import { SectionHeading } from '../sports/SectionHeading.tsx'
 import { HistoryDetailsDialog } from './HistoryDetailsDialog.tsx'
 
@@ -74,9 +75,7 @@ export function HistoryBoard({
 
   if (status === 'loading' && records.length === 0) {
     return (
-      <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
-        Carregando bilhetes da conta...
-      </p>
+      <LoadingSpinner label="Carregando bilhetes da conta..." />
     )
   }
 

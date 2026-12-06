@@ -8,6 +8,14 @@ export type AuthContextValue = {
   login: (input: LoginInput) => Promise<AuthUser>
   register: (input: RegisterInput) => Promise<AuthUser>
   logout: () => Promise<void>
+  updateState: (state: string) => Promise<AuthUser>
+  updatePassword: (input: {
+    currentPassword: string
+    password: string
+    passwordConfirmation: string
+  }) => Promise<AuthUser>
+  updateAvatar: (avatar: string | null) => Promise<AuthUser>
+  updatePhoto: (photo: File) => Promise<AuthUser>
   acknowledgeSessionLost: () => void
 }
 

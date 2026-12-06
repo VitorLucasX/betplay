@@ -8,6 +8,7 @@ use App\Enums\WalletEntryType;
 use App\Models\Ticket;
 use App\Models\TicketSelection;
 use App\Models\Wallet;
+use App\Services\Achievements\AchievementUnlocker;
 use App\Services\ApiFootballException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
@@ -20,6 +21,7 @@ class SettleTickets
     public function __construct(
         private readonly ResultLookup $results,
         private readonly WalletLedger $ledger,
+        private readonly AchievementUnlocker $achievements,
     ) {}
 
     public function run(int $limit = 8): SettlementRun
@@ -105,7 +107,8 @@ class SettleTickets
      */
     private function settleOne(int $ticketId, array $decisions): bool
     {
-        return DB::transaction(function () use ($ticketId, $decisions): bool {
+        $userId = null;
+        $closed = DB::transaction(function () use ($ticketId, $decisions, &$userId): bool {
             $ticket = Ticket::query()->whereKey($ticketId)->lockForUpdate()->first();
 
             if ($ticket === null || $ticket->status === BetStatus::Cancelled) {
@@ -115,6 +118,8 @@ class SettleTickets
             if (! in_array($ticket->status, [BetStatus::Pending, BetStatus::Lost], true)) {
                 return false;
             }
+
+            $userId = (int) $ticket->user_id;
 
             $ticket->load('selections');
 
@@ -130,6 +135,24 @@ class SettleTickets
 
             return $this->closePendingTicket($ticket);
         });
+
+        if ($userId !== null) {
+            $this->syncAchievements($userId);
+        }
+
+        return $closed;
+    }
+
+    private function syncAchievements(int $userId): void
+    {
+        try {
+            $this->achievements->evaluate($userId);
+        } catch (Throwable $exception) {
+            Log::error('Falha ao avaliar conquistas.', [
+                'user_id' => $userId,
+                'message' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /**

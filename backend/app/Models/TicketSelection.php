@@ -21,6 +21,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'selection',
     'line',
     'odd',
+    'bookmaker_id',
+    'bookmaker_name',
+    'odds_origin',
+    'odds_updated_at',
     'status',
     'result',
 ])]
@@ -36,6 +40,7 @@ class TicketSelection extends Model
             'market' => BetMarket::class,
             'line' => 'decimal:2',
             'odd' => 'decimal:2',
+            'odds_updated_at' => 'datetime',
             'status' => BetStatus::class,
         ];
     }
@@ -64,6 +69,10 @@ class TicketSelection extends Model
             'selection' => $this->selection,
             'line' => $this->line === null ? null : Credits::canonical($this->line),
             'odd' => Credits::canonical($this->odd),
+            'bookmaker_id' => $this->bookmaker_id,
+            'bookmaker_name' => $this->bookmaker_name,
+            'odds_origin' => $this->odds_origin,
+            'odds_updated_at' => $this->odds_updated_at?->toIso8601String(),
             'status' => $this->status->value,
             'result' => $this->result,
         ];

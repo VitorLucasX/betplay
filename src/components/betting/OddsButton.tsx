@@ -19,20 +19,16 @@ export function OddsButton({ label, description, odd, selected, disabled = false
       title={disabled ? 'Esta partida não está aberta para apostas.' : undefined}
       aria-label={`${description}, odd ${formatOdd(odd)}`}
       onClick={onSelect}
-      className={`flex flex-col items-center rounded-xl border px-2 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`flex h-8 min-w-0 items-center justify-between gap-1 rounded-lg border px-2 transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
         selected
           ? 'border-brand bg-brand text-ink'
           : 'border-line bg-ink text-paper hover:border-brand/60 disabled:hover:border-line'
       }`}
     >
-      <span
-        className={`text-[10px] font-medium tracking-wide uppercase ${
-          selected ? 'text-ink/70' : 'text-muted'
-        }`}
-      >
-        {label}
+      <span className={`text-[11px] font-semibold ${selected ? 'text-ink/70' : 'text-muted'}`}>{label}</span>
+      <span className={`text-[13px] font-bold tabular-nums ${selected ? 'text-ink' : 'text-brand'}`}>
+        {formatOdd(odd)}
       </span>
-      <span className="text-sm font-semibold tabular-nums">{formatOdd(odd)}</span>
     </button>
   )
 }

@@ -1,4 +1,4 @@
-import { Trash, Ticket, X } from 'lucide-react'
+import { Trash, X } from 'lucide-react'
 import type { BetSelection } from '../../types/index.ts'
 import { formatCredits, formatOdd } from '../../utils/format.ts'
 
@@ -35,18 +35,19 @@ export function BetSlip({
   onSimulate,
   onClose,
 }: BetSlipProps) {
-  const selectionLabel =
-    selections.length === 0 ? 'Nenhuma seleção' : selections.length === 1 ? '1 seleção' : `${selections.length} seleções`
+  const selectionLabel = selections.length === 1 ? '1 seleção' : `${selections.length} seleções`
   const clearDisabled = selections.length === 0 && stakeInput.trim() === ''
+  const showBalance = balanceLabel !== '—'
+  const hasSelections = selections.length > 0
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-graphite">
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="shrink-0 p-4 pb-3">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.16em] text-brand uppercase">Simulação</p>
             <h2 className="text-lg font-semibold">Bilhete</h2>
-            <p className="text-xs text-muted">{selectionLabel}</p>
+            {hasSelections ? <p className="text-xs text-muted">{selectionLabel}</p> : null}
           </div>
           <button
             type="button"
@@ -57,31 +58,40 @@ export function BetSlip({
             <X size={18} />
           </button>
         </div>
+        {showBalance ? (
+          <p className="mt-3 text-sm text-muted">
+            Saldo disponível <span className="font-semibold text-paper tabular-nums">{balanceLabel}</span>
+          </p>
+        ) : null}
+      </div>
 
-        <p className="mb-4 text-sm text-muted">
-          Saldo disponível{' '}
-          <span className="font-semibold text-paper tabular-nums">{balanceLabel}</span>
-        </p>
-
-        {selections.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-line px-3 py-8 text-center">
-            <Ticket className="mx-auto mb-2 text-muted" size={22} aria-hidden="true" />
-            <p className="text-sm text-muted">Escolha uma odd para montar o bilhete.</p>
-          </div>
-        ) : (
-          <ul className="space-y-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
+        <img
+          src="/slip-empty.jpg"
+          alt=""
+          className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition duration-300 ${
+            hasSelections ? 'scale-105 opacity-20 blur-[2px]' : 'opacity-100'
+          }`}
+        />
+        <div
+          className={`pointer-events-none absolute inset-0 transition-colors duration-300 ${
+            hasSelections ? 'bg-graphite/80' : 'bg-gradient-to-b from-graphite via-transparent to-graphite/75'
+          }`}
+        />
+        {hasSelections ? (
+          <ul className="relative z-10 space-y-2 p-4">
             {selections.map((selection) => (
-              <li key={selection.matchId} className="rounded-xl border border-line bg-ink px-3 py-2.5">
+              <li key={selection.matchId} className="rounded-xl border border-line bg-ink/95 px-3 py-2.5 shadow-lg">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{selection.matchLabel}</p>
-                    <p className="text-xs text-muted">{selection.competitionName} · Fictício</p>
+                    <p className="text-xs text-muted">
+                      {selection.competitionName} · {selection.bookmaker ?? 'Pré-jogo'}
+                    </p>
                     <p className="mt-1 text-sm">{selection.outcomeLabel}</p>
                   </div>
                   <div className="flex items-center gap-1">
-                    <span className="text-sm font-semibold text-brand tabular-nums">
-                      {formatOdd(selection.odd)}
-                    </span>
+                    <span className="text-sm font-semibold text-brand tabular-nums">{formatOdd(selection.odd)}</span>
                     <button
                       type="button"
                       aria-label={`Remover ${selection.matchLabel}`}
@@ -95,11 +105,7 @@ export function BetSlip({
               </li>
             ))}
           </ul>
-        )}
-
-        <p className="mt-4 text-xs leading-relaxed text-muted">
-          Cada partida aceita uma seleção. Tocar na mesma odd remove; tocar em outra substitui.
-        </p>
+        ) : null}
       </div>
 
       <div className="shrink-0 space-y-3 border-t border-line p-4">
@@ -145,7 +151,7 @@ export function BetSlip({
           </div>
         </dl>
         <p className="text-xs leading-relaxed text-muted">
-          Estimativa do cupom. A odd, o retorno e o saldo oficiais são os confirmados na conta.
+          A cotação exibida é a pré-jogo da casa. Se ela mudar antes da confirmação, o cupom pede atualização. O saldo oficial é o da conta.
         </p>
 
         {error ? (

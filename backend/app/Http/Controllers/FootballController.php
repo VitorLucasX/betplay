@@ -4,12 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Services\ApiFootballClient;
 use App\Services\ApiFootballException;
+use App\Services\Betting\PrematchSelectionOdds;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class FootballController extends Controller
 {
-    public function __construct(private readonly ApiFootballClient $client) {}
+    public function __construct(
+        private readonly ApiFootballClient $client,
+        private readonly PrematchSelectionOdds $prematch,
+    ) {}
 
     public function fixtures(Request $request): JsonResponse
     {
@@ -19,7 +23,7 @@ class FootballController extends Controller
             return $rejected;
         }
 
-        return $this->respond(fn (): array => $this->client->fixtures());
+        return $this->respond(fn (): array => $this->prematch->decorate($this->client->fixtures()));
     }
 
     public function competitions(Request $request): JsonResponse

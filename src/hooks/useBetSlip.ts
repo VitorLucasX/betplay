@@ -31,6 +31,7 @@ export function useBetSlip(userId: number | null) {
   const [draftUserId, setDraftUserId] = useState<number | null>(null)
   const phaseRef = useRef<Phase>('idle')
   const attemptRef = useRef<Attempt | null>(null)
+  const retiredKeysRef = useRef(new Set<string>())
   const selectionsRef = useRef(selections)
   const stakeRef = useRef(stakeInput)
   const userRef = useRef(userId)
@@ -177,6 +178,11 @@ export function useBetSlip(userId: number | null) {
       setError(OTHER_ACCOUNT_MESSAGE)
       return
     }
+    if (attempt && retiredKeysRef.current.has(attempt.key)) {
+      removeAttempt(attempt.userId)
+      if (attemptRef.current?.key === attempt.key) attemptRef.current = null
+      attempt = null
+    }
 
     if (!attempt) {
       const stored = readAttempt(currentUser)
@@ -236,6 +242,33 @@ export function useBetSlip(userId: number | null) {
     } catch (error) {
       const showing = attemptRef.current?.key === attempt.key
       const sameAccount = userRef.current === attempt.userId && showing
+
+      if (error instanceof ApiError && error.status === 409 && error.quotes.length > 0) {
+        retiredKeysRef.current.add(attempt.key)
+        const nextSelections = selectionsRef.current.map((selection) => {
+          const quote = error.quotes.find(
+            (item) => String(item.fixture_id) === selection.matchId && item.selection === selection.outcome,
+          )
+          if (!quote) return selection
+          const odd = Number(quote.odd)
+          if (!Number.isFinite(odd) || odd <= 1) return selection
+          return {
+            ...selection,
+            odd,
+            bookmaker: quote.bookmaker || selection.bookmaker,
+            updatedAt: quote.updated_at || selection.updatedAt,
+          }
+        })
+        removeAttempt(attempt.userId)
+        if (attemptRef.current?.key === attempt.key) attemptRef.current = null
+        if (sameAccount) {
+          selectionsRef.current = nextSelections
+          setSelections(nextSelections)
+          setPhase('idle')
+          setError(error.message)
+        }
+        return
+      }
 
       if (error instanceof ApiError && error.status === 409) {
         const next = { ...attempt, phase: 'conflict' as const, message: error.message }
@@ -316,6 +349,7 @@ function createAttempt(userId: number, selections: BetSelection[], stakeInput: s
       fixture_id: fixtureId,
       market: 'result',
       selection: selection.outcome,
+      odd: selection.odd.toFixed(2),
       line: null,
     })
     lines.push({
@@ -323,6 +357,7 @@ function createAttempt(userId: number, selections: BetSelection[], stakeInput: s
       matchLabel: selection.matchLabel,
       outcomeLabel: selection.outcomeLabel,
       odd: selection.odd.toFixed(2),
+      ...(selection.bookmaker ? { bookmaker: selection.bookmaker } : {}),
     })
   }
 

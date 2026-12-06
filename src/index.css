@@ -35,7 +35,8 @@
   }
 
   button,
-  input {
+  input,
+  select {
     font: inherit;
   }
 
@@ -48,9 +49,100 @@
     outline-offset: 2px;
   }
 
-  input:focus-visible {
+  input:focus-visible,
+  select:focus-visible {
     outline: none;
     border-color: var(--color-brand);
+  }
+
+  @keyframes betplay-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .auth-rise {
+    animation: betplay-rise 240ms ease;
+  }
+
+  @keyframes betplay-goal-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.35) rotate(-14deg);
+    }
+
+    40% {
+      opacity: 1;
+      transform: scale(1.16) rotate(4deg);
+    }
+
+    68% {
+      transform: scale(0.96) rotate(-2deg);
+    }
+
+    100% {
+      opacity: 1;
+      transform: scale(1) rotate(0deg);
+    }
+  }
+
+  @keyframes betplay-goal-fade {
+    0%,
+    72% {
+      opacity: 1;
+    }
+
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes betplay-goal-score {
+    0% {
+      transform: scale(1);
+    }
+
+    28% {
+      transform: scale(1.55);
+      color: var(--color-brand);
+    }
+
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes betplay-goal-row {
+    0%,
+    100% {
+      background-color: transparent;
+    }
+
+    14% {
+      background-color: rgba(255, 122, 26, 0.24);
+    }
+  }
+
+  .goal-burst {
+    animation:
+      betplay-goal-in 480ms cubic-bezier(0.2, 1.4, 0.4, 1) both,
+      betplay-goal-fade 3.4s linear both;
+  }
+
+  .goal-score {
+    display: inline-block;
+    animation: betplay-goal-score 720ms ease;
+  }
+
+  .goal-row {
+    border-radius: 0.4rem;
+    animation: betplay-goal-row 3.4s ease;
   }
 
   ::selection {

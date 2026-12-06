@@ -14,6 +14,12 @@ const timeFormat = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
 })
 
+const dayNumberFormat = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+})
+
 const dayFormat = new Intl.DateTimeFormat('pt-BR', {
   weekday: 'short',
   day: '2-digit',
@@ -53,6 +59,14 @@ export function formatDecimal(value: string): string {
 
 export function formatOdd(value: number): string {
   return oddFormat.format(value)
+}
+
+export function formatKickoffDay(iso: string): string {
+  return dayNumberFormat.format(new Date(iso))
+}
+
+export function formatKickoffClock(iso: string): string {
+  return timeFormat.format(new Date(iso))
 }
 
 export function formatKickoff(iso: string, now = new Date()): string {

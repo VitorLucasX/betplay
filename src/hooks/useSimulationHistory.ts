@@ -139,6 +139,7 @@ function toSelection(selection: ApiTicketSelection): HistorySelection {
     awayTeamName: selection.away_team,
     competitionName: selection.competition.name,
     market: OUTCOME_LABEL[selection.selection],
+    bookmakerName: selection.bookmaker_name ?? null,
     odd: selection.odd,
     status: selection.status satisfies TicketStatus,
     result: selection.result,

@@ -6,13 +6,17 @@ use App\Enums\BetMarket;
 use App\Enums\BetStatus;
 use App\Enums\WalletEntryType;
 use App\Models\Ticket;
+use App\Models\TicketIdempotency;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Services\Achievements\AchievementUnlocker;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Throwable;
 
 class PlaceTicket
 {
@@ -21,6 +25,7 @@ class PlaceTicket
         private readonly SelectionOdds $odds,
         private readonly OpenWallet $wallets,
         private readonly WalletLedger $ledger,
+        private readonly AchievementUnlocker $achievements,
     ) {}
 
     /**
@@ -32,13 +37,12 @@ class PlaceTicket
         $normalizedStake = $this->stake($stake);
         $hash = $this->hash($normalizedStake, $selections);
 
-        if ($idempotencyKey !== null) {
-            $existing = $this->existing($user, $idempotencyKey, $hash);
-            if ($existing) {
-                return $existing;
-            }
+        $existing = $this->existing($user, $idempotencyKey, $hash);
+        if ($existing) {
+            return $existing;
         }
 
+        $this->claim($user, $idempotencyKey, $hash);
         $this->wallets->for($user);
         $priced = $this->price($selections);
         $totalOdd = Credits::product(array_column($priced, 'odd'));
@@ -55,22 +59,13 @@ class PlaceTicket
         }
 
         try {
-            return DB::transaction(function () use ($user, $normalizedStake, $priced, $totalOdd, $potentialReturn, $idempotencyKey, $hash): Ticket {
-                if ($idempotencyKey !== null) {
-                    $existing = $this->existing($user, $idempotencyKey, $hash);
-                    if ($existing) {
-                        return $existing;
-                    }
+            $ticket = DB::transaction(function () use ($user, $normalizedStake, $priced, $totalOdd, $potentialReturn, $idempotencyKey, $hash): Ticket {
+                $existing = $this->existing($user, $idempotencyKey, $hash);
+                if ($existing) {
+                    return $existing;
                 }
 
-                foreach ($priced as $index => $row) {
-                    $reason = OpenFixture::refusal($row['quote']);
-                    if ($reason !== null) {
-                        throw ValidationException::withMessages([
-                            "selections.$index.fixture_id" => $reason,
-                        ]);
-                    }
-                }
+                $priced = $this->confirm($priced);
 
                 $wallet = Wallet::query()->where('user_id', $user->id)->lockForUpdate()->firstOrFail();
                 $ticket = Ticket::query()->create([
@@ -91,7 +86,8 @@ class PlaceTicket
                 );
 
                 foreach ($priced as $row) {
-                    $quote = $row['quote'];
+                    $quote = $row['fixture'];
+                    $prematch = $row['prematch'];
                     $ticket->selections()->create([
                         'fixture_id' => $quote->id,
                         'competition_id' => $quote->competitionId,
@@ -103,6 +99,10 @@ class PlaceTicket
                         'selection' => $row['selection'],
                         'line' => null,
                         'odd' => $row['odd'],
+                        'bookmaker_id' => $prematch->bookmakerId,
+                        'bookmaker_name' => $prematch->bookmakerName,
+                        'odds_origin' => $prematch->origin,
+                        'odds_updated_at' => $prematch->updatedAt,
                         'status' => BetStatus::Pending,
                         'result' => null,
                     ]);
@@ -111,25 +111,35 @@ class PlaceTicket
                 return $ticket->load('selections');
             });
         } catch (UniqueConstraintViolationException) {
-            if ($idempotencyKey === null) {
-                throw ValidationException::withMessages([
-                    'stake' => 'Não foi possível registrar o bilhete.',
-                ]);
-            }
-
             return $this->existing($user, $idempotencyKey, $hash)
                 ?? throw new ConflictHttpException('A chave de idempotência já foi usada em outro bilhete.');
+        }
+
+        $this->syncAchievements((int) $user->id);
+
+        return $ticket;
+    }
+
+    private function syncAchievements(int $userId): void
+    {
+        try {
+            $this->achievements->evaluate($userId);
+        } catch (Throwable $exception) {
+            Log::error('Falha ao avaliar conquistas.', [
+                'user_id' => $userId,
+                'message' => $exception->getMessage(),
+            ]);
         }
     }
 
     /**
      * @param  list<array<string, mixed>>  $selections
-     * @return list<array{quote: FixtureQuote, selection: string, odd: string}>
+     * @return list<array{index: int, fixture: FixtureQuote, selection: string, client_odd: string, odd: string, prematch: PrematchQuote}>
      */
     private function price(array $selections): array
     {
         $seen = [];
-        $priced = [];
+        $prepared = [];
 
         foreach ($selections as $index => $selection) {
             $fixtureId = (int) $selection['fixture_id'];
@@ -148,14 +158,104 @@ class PlaceTicket
                 ]);
             }
 
-            $priced[] = [
-                'quote' => $this->bettable($index, $fixtureId),
+            $prepared[] = [
+                'index' => $index,
+                'fixture' => $this->bettable($index, $fixtureId),
                 'selection' => (string) $selection['selection'],
-                'odd' => $this->odds->price($fixtureId, (string) $selection['selection']),
+                'client_odd' => $this->clientOdd($index, $selection['odd'] ?? null),
             ];
         }
 
-        return $priced;
+        $priced = [];
+
+        foreach ($prepared as $row) {
+            $row['prematch'] = $this->serverQuote($row['index'], $row['fixture']->id, true);
+            $priced[] = $row;
+        }
+
+        return $this->guardQuotes($priced);
+    }
+
+    /**
+     * @param  list<array{index: int, fixture: FixtureQuote, selection: string, client_odd: string, prematch: PrematchQuote}>  $priced
+     * @return list<array{index: int, fixture: FixtureQuote, selection: string, client_odd: string, odd: string, prematch: PrematchQuote}>
+     */
+    private function confirm(array $priced): array
+    {
+        $confirmed = [];
+
+        foreach ($priced as $row) {
+            $reason = OpenFixture::refusal($row['fixture']);
+
+            if ($reason !== null) {
+                throw ValidationException::withMessages([
+                    "selections.{$row['index']}.fixture_id" => $reason,
+                ]);
+            }
+
+            $row['prematch'] = $this->serverQuote($row['index'], $row['fixture']->id, false);
+            $confirmed[] = $row;
+        }
+
+        return $this->guardQuotes($confirmed);
+    }
+
+    /**
+     * @param  list<array{index: int, fixture: FixtureQuote, selection: string, client_odd: string, prematch: PrematchQuote}>  $rows
+     * @return list<array{index: int, fixture: FixtureQuote, selection: string, client_odd: string, odd: string, prematch: PrematchQuote}>
+     */
+    private function guardQuotes(array $rows): array
+    {
+        foreach ($rows as $row) {
+            if (! is_string($row['prematch']->odd($row['selection']))) {
+                throw ValidationException::withMessages([
+                    "selections.{$row['index']}.fixture_id" => 'O mercado não está disponível para apostas.',
+                ]);
+            }
+        }
+
+        $changed = false;
+        $offers = [];
+
+        foreach ($rows as $index => $row) {
+            $serverOdd = $row['prematch']->odd($row['selection']);
+            $offers[] = $row['prematch']->offer($row['selection']);
+            $rows[$index]['odd'] = $serverOdd;
+
+            if (! hash_equals($row['client_odd'], (string) $serverOdd)) {
+                $changed = true;
+            }
+        }
+
+        if ($changed) {
+            throw new OddsChangedException($offers);
+        }
+
+        return $rows;
+    }
+
+    private function serverQuote(int $index, int $fixtureId, bool $refresh): PrematchQuote
+    {
+        $quote = $this->odds->quote($fixtureId, $refresh);
+
+        if ($quote === null || ! $quote->isCurrent()) {
+            throw ValidationException::withMessages([
+                "selections.$index.fixture_id" => 'O mercado não está disponível para apostas.',
+            ]);
+        }
+
+        return $quote;
+    }
+
+    private function clientOdd(int $index, mixed $odd): string
+    {
+        if (! is_string($odd) || preg_match('/^\d+\.\d{2}$/', $odd) !== 1) {
+            throw ValidationException::withMessages([
+                "selections.$index.odd" => 'A odd informada é inválida.',
+            ]);
+        }
+
+        return $odd;
     }
 
     private function bettable(int $index, int $fixtureId): FixtureQuote
@@ -197,10 +297,12 @@ class PlaceTicket
         return $normalized;
     }
 
-    private function idempotencyKey(?string $key): ?string
+    private function idempotencyKey(?string $key): string
     {
         if ($key === null || trim($key) === '') {
-            return null;
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'Informe a chave de idempotência.',
+            ]);
         }
 
         $key = trim($key);
@@ -211,6 +313,32 @@ class PlaceTicket
         }
 
         return $key;
+    }
+
+    private function claim(User $user, string $key, string $hash): void
+    {
+        $existing = TicketIdempotency::query()
+            ->where('user_id', $user->id)
+            ->where('idempotency_key', $key)
+            ->first();
+
+        if ($existing !== null) {
+            if (! hash_equals($existing->request_hash, $hash)) {
+                throw new ConflictHttpException('A chave de idempotência já foi usada em outro bilhete.');
+            }
+
+            return;
+        }
+
+        try {
+            TicketIdempotency::query()->create([
+                'user_id' => $user->id,
+                'idempotency_key' => $key,
+                'request_hash' => $hash,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            $this->claim($user, $key, $hash);
+        }
     }
 
     /**
@@ -224,6 +352,7 @@ class PlaceTicket
                 'fixture_id' => (int) $selection['fixture_id'],
                 'market' => (string) $selection['market'],
                 'selection' => (string) $selection['selection'],
+                'odd' => is_string($selection['odd'] ?? null) ? $selection['odd'] : '',
             ], $selections),
         ];
 

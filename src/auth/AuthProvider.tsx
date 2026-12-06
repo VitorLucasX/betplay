@@ -6,6 +6,10 @@ import {
   loginAccount,
   logoutAccount,
   registerAccount,
+  updateAccountAvatar,
+  updateAccountPassword,
+  updateAccountPhoto,
+  updateAccountState,
   setSessionExpiredHandler,
   type AuthUser,
   type LoginInput,
@@ -74,14 +78,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }, [])
 
+  const updateState = useCallback(async (state: string) => {
+    const next = await updateAccountState(state)
+    setUser(next)
+    return next
+  }, [])
+
+  const updatePassword = useCallback(async (input: {
+    currentPassword: string
+    password: string
+    passwordConfirmation: string
+  }) => {
+    const next = await updateAccountPassword(input)
+    setUser(next)
+    return next
+  }, [])
+
+  const updateAvatar = useCallback(async (avatar: string | null) => {
+    const next = await updateAccountAvatar(avatar)
+    setUser(next)
+    return next
+  }, [])
+
+  const updatePhoto = useCallback(async (photo: File) => {
+    const next = await updateAccountPhoto(photo)
+    setUser(next)
+    return next
+  }, [])
+
   const acknowledgeSessionLost = useCallback(() => {
     dropSession.current = false
     setSessionLost(false)
   }, [])
 
   const value = useMemo(
-    () => ({ user, loading, sessionLost, login, register, logout, acknowledgeSessionLost }),
-    [user, loading, sessionLost, login, register, logout, acknowledgeSessionLost],
+    () => ({
+      user,
+      loading,
+      sessionLost,
+      login,
+      register,
+      logout,
+      updateState,
+      updatePassword,
+      updateAvatar,
+      updatePhoto,
+      acknowledgeSessionLost,
+    }),
+    [
+      user,
+      loading,
+      sessionLost,
+      login,
+      register,
+      logout,
+      updateState,
+      updatePassword,
+      updateAvatar,
+      updatePhoto,
+      acknowledgeSessionLost,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

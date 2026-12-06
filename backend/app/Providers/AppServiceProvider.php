@@ -2,13 +2,14 @@
 
 namespace App\Providers;
 
+use App\Console\Commands\RefreshPrematchOdds;
 use App\Console\Commands\SettleBets;
 use App\Models\User;
 use App\Services\Betting\ApiFootballFixtureLookup;
 use App\Services\Betting\ApiFootballResultLookup;
-use App\Services\Betting\FictionalSelectionOdds;
 use App\Services\Betting\FixtureLookup;
 use App\Services\Betting\OpenWallet;
+use App\Services\Betting\PrematchSelectionOdds;
 use App\Services\Betting\ResultLookup;
 use App\Services\Betting\SelectionOdds;
 use Illuminate\Support\ServiceProvider;
@@ -22,7 +23,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->bind(FixtureLookup::class, ApiFootballFixtureLookup::class);
         $this->app->bind(ResultLookup::class, ApiFootballResultLookup::class);
-        $this->app->bind(SelectionOdds::class, FictionalSelectionOdds::class);
+        $this->app->bind(SelectionOdds::class, PrematchSelectionOdds::class);
     }
 
     /**
@@ -32,6 +33,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->commands([
             SettleBets::class,
+            RefreshPrematchOdds::class,
         ]);
 
         User::created(function (User $user): void {

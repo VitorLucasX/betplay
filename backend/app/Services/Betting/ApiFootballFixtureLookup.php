@@ -11,7 +11,8 @@ class ApiFootballFixtureLookup implements FixtureLookup
 
     public function find(int $fixtureId): ?FixtureQuote
     {
-        $fixture = $this->client->fixture($fixtureId);
+        // Aposta e cancelamento não reaproveitam o cache por ID.
+        $fixture = $this->client->fixture($fixtureId, false);
 
         if ($fixture === null) {
             return null;

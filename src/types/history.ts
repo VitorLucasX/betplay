@@ -23,6 +23,7 @@ export interface HistorySelection {
   awayTeamName: string
   competitionName: string
   market: string
+  bookmakerName: string | null
   odd: string
   status: TicketStatus
   result: string | null

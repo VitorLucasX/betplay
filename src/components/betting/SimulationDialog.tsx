@@ -33,7 +33,9 @@ export function SimulationDialog({ receipt, onClose }: SimulationDialogProps) {
               >
                 <span>
                   <span className="block font-medium">{selection.matchLabel}</span>
-                  <span className="text-muted">{selection.outcomeLabel} · Fictício</span>
+                  <span className="text-muted">
+                    {selection.outcomeLabel} · {selection.bookmaker ?? 'Pré-jogo'}
+                  </span>
                 </span>
                 <span className="font-semibold tabular-nums">{formatDecimal(selection.odd)}</span>
               </li>

@@ -3,10 +3,17 @@
 namespace Tests\Unit;
 
 use App\Services\Betting\OfficialFixture;
+use Carbon\CarbonImmutable;
 use PHPUnit\Framework\TestCase;
 
 class OfficialFixtureTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow(null);
+        parent::tearDown();
+    }
+
     public function test_full_time_uses_the_regulation_score_when_it_is_complete(): void
     {
         $decision = OfficialFixture::decide($this->fixture('FT', [2, 1], [2, 1], halftime: [1, 0]));
@@ -82,6 +89,80 @@ class OfficialFixtureTest extends TestCase
         $this->assertSame(1, $decision->away);
     }
 
+    public function test_inconsistent_awarded_result_uses_the_absolute_kickoff_instant(): void
+    {
+        $this->assertSame(72, OfficialFixture::AWARDED_INCONSISTENT_GRACE_HOURS);
+
+        $kickoff = '2026-12-05T21:00:00-03:00';
+        $sameKickoffInUtc = '2026-12-06T00:00:00Z';
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-08T20:59:59-03:00'));
+        $this->assertSame('wait', OfficialFixture::decide($this->inconsistentAward('AWD', $kickoff))->action);
+        $this->assertSame('wait', OfficialFixture::decide($this->inconsistentAward('WO', $sameKickoffInUtc))->action);
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-09T00:00:00Z'));
+        $awarded = OfficialFixture::decide($this->inconsistentAward('AWD', $kickoff));
+        $this->assertSame('void', $awarded->action);
+        $this->assertSame('status=AWD', $awarded->label());
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-08T21:00:00-03:00'));
+        $walkover = OfficialFixture::decide($this->inconsistentAward('WO', $sameKickoffInUtc));
+        $this->assertSame('void', $walkover->action);
+        $this->assertSame('status=WO', $walkover->label());
+
+        $disagreement = $this->fixture('AWD', [1, 0], [3, 0]);
+        $disagreement['winner'] = ['home' => true, 'away' => false];
+        $disagreement['kickoff'] = $kickoff;
+        $decision = OfficialFixture::decide($disagreement);
+        $this->assertSame('void', $decision->action);
+        $this->assertSame('status=AWD', $decision->label());
+    }
+
+    public function test_inconsistent_awarded_result_without_a_usable_kickoff_stays_open(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-20T00:00:00Z'));
+
+        $missing = $this->inconsistentAward('AWD', null);
+        unset($missing['kickoff']);
+        $this->assertSame('wait', OfficialFixture::decide($missing)->action);
+
+        foreach (['', '2026-12-05T21:00:00', 'amanha', '2026-12-05T21:00:00-0300'] as $kickoff) {
+            $this->assertSame('wait', OfficialFixture::decide($this->inconsistentAward('WO', $kickoff))->action, $kickoff);
+        }
+    }
+
+    public function test_a_consistent_score_is_graded_after_the_grace_period(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-20T00:00:00Z'));
+        $fixture = $this->fixture('WO', [0, 1], [0, 1]);
+        $fixture['winner'] = ['home' => false, 'away' => true];
+        $fixture['kickoff'] = '2026-12-01T00:00:00Z';
+
+        $decision = OfficialFixture::decide($fixture);
+
+        $this->assertSame('grade', $decision->action);
+        $this->assertSame(0, $decision->home);
+        $this->assertSame(1, $decision->away);
+    }
+
+    public function test_cancellation_ignores_the_awarded_grace_and_suspension_stays_open(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-20T00:00:00Z'));
+        $recent = '2026-12-19T23:00:00Z';
+        $old = '2026-12-01T00:00:00Z';
+
+        $cancelled = $this->fixture('CANC', [1, 0], [1, 0]);
+        $cancelled['kickoff'] = $recent;
+        $abandoned = $this->fixture('ABD', [null, null], [null, null]);
+        $abandoned['kickoff'] = $recent;
+        $suspended = $this->fixture('SUSP', [2, 0], [2, 0]);
+        $suspended['kickoff'] = $old;
+
+        $this->assertSame('void', OfficialFixture::decide($cancelled)->action);
+        $this->assertSame('void', OfficialFixture::decide($abandoned)->action);
+        $this->assertSame('wait', OfficialFixture::decide($suspended)->action);
+    }
+
     public function test_open_postponed_and_suspended_matches_are_not_settled(): void
     {
         foreach (['NS', '1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT', 'PST', 'SUSP'] as $short) {
@@ -124,5 +205,20 @@ class OfficialFixtureTest extends TestCase
             'winner' => ['home' => null, 'away' => null],
             'updated_at' => null,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function inconsistentAward(string $short, ?string $kickoff): array
+    {
+        $fixture = $this->fixture($short, [null, null], [3, 0]);
+        $fixture['winner'] = ['home' => true, 'away' => false];
+
+        if ($kickoff !== null) {
+            $fixture['kickoff'] = $kickoff;
+        }
+
+        return $fixture;
     }
 }

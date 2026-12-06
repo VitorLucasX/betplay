@@ -38,6 +38,9 @@ class AuthenticationTest extends TestCase
             'id' => $user->id,
             'username' => 'vitor',
             'email' => 'vitor@example.com',
+            'state' => 'SP',
+            'avatar' => null,
+            'is_admin' => false,
         ]);
 
         $this->assertAuthenticated('web');
@@ -45,9 +48,20 @@ class AuthenticationTest extends TestCase
             'username' => 'vitor',
             'email' => 'vitor@example.com',
             'email_verified_at' => null,
+            'state' => 'SP',
         ]);
         $this->assertTrue(Hash::check('senha-segura', User::query()->firstOrFail()->password));
+        $this->assertFalse($user->fresh()->is_admin);
         Mail::assertNothingSent();
+    }
+
+    public function test_registration_cannot_grant_admin(): void
+    {
+        $this->postJson('/api/register', [...$this->account(), 'is_admin' => true])
+            ->assertCreated()
+            ->assertJsonPath('is_admin', false);
+
+        $this->assertFalse(User::query()->firstOrFail()->is_admin);
     }
 
     public function test_registration_requires_valid_unique_identity_and_password_confirmation(): void
@@ -59,7 +73,11 @@ class AuthenticationTest extends TestCase
 
         $this->postJson('/api/register', [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['username', 'email', 'password']);
+            ->assertJsonValidationErrors(['username', 'email', 'password', 'state']);
+
+        $this->postJson('/api/register', $this->account(['state' => 'xx']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['state']);
 
         $this->postJson('/api/register', $this->account([
             'email' => 'vitor',
@@ -103,6 +121,9 @@ class AuthenticationTest extends TestCase
             'id' => User::query()->firstOrFail()->id,
             'username' => 'vitor',
             'email' => 'vitor@example.com',
+            'state' => null,
+            'avatar' => null,
+            'is_admin' => false,
         ]);
         $this->assertAuthenticated('web');
         $this->assertNotSame($previousSession, $this->cookieValue($response, config('session.cookie')));
@@ -154,6 +175,9 @@ class AuthenticationTest extends TestCase
             'id' => User::query()->firstOrFail()->id,
             'username' => 'vitor',
             'email' => 'vitor@example.com',
+            'state' => 'SP',
+            'avatar' => null,
+            'is_admin' => false,
         ]);
 
         $loggedOut = $this->postJson('/api/logout');
@@ -212,6 +236,7 @@ class AuthenticationTest extends TestCase
             'email' => 'vitor@example.com',
             'password' => 'senha-segura',
             'password_confirmation' => 'senha-segura',
+            'state' => 'sp',
         ], $overrides);
     }
 

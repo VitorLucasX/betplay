@@ -6,6 +6,7 @@ use App\Http\Requests\StoreTicketRequest;
 use App\Models\Ticket;
 use App\Services\ApiFootballException;
 use App\Services\Betting\CancelTicket;
+use App\Services\Betting\OddsChangedException;
 use App\Services\Betting\PlaceTicket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,11 @@ class TicketController extends Controller
                 $request->validated('selections'),
                 $request->header('Idempotency-Key'),
             );
+        } catch (OddsChangedException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'odds' => $exception->odds,
+            ], 409);
         } catch (ApiFootballException $exception) {
             return response()->json([
                 'message' => $exception->getMessage(),

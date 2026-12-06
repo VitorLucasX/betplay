@@ -85,7 +85,8 @@ export function HistoryDetailsDialog({ record, matches, cancelling, onClose, onC
                             ) : null}
                           </span>
                           <span className="text-muted">
-                            {selection.competitionName} · {selection.market} · Fictício
+                            {selection.competitionName} · {selection.market}
+                            {selection.bookmakerName ? ` · ${selection.bookmakerName}` : ''}
                           </span>
                         </span>
                         <span className="font-semibold tabular-nums">{formatDecimal(selection.odd)}</span>

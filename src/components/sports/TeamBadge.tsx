@@ -3,11 +3,12 @@ import type { Team } from '../../types/index.ts'
 
 type TeamBadgeProps = {
   team: Team
-  size?: 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md'
 }
 
 export function TeamBadge({ team, size = 'md' }: TeamBadgeProps) {
-  const sizeClass = size === 'sm' ? 'h-8 w-8 text-[10px]' : 'h-11 w-11 text-xs'
+  const sizeClass =
+    size === 'xs' ? 'h-5 w-5 rounded-md text-[7px]' : size === 'sm' ? 'h-8 w-8 text-[10px]' : 'h-11 w-11 text-xs'
   const [failedCrest, setFailedCrest] = useState<string | null>(null)
   const crest = team.crest && failedCrest !== team.crest ? team.crest : null
 

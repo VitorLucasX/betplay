@@ -1,15 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Info } from 'lucide-react'
 import { HistoryBoard } from '../components/history/HistoryBoard.tsx'
+import { ProfilePage } from '../components/profile/ProfilePage.tsx'
 import { CompetitionFilters } from '../components/sports/CompetitionFilters.tsx'
+import { HomeLeaders } from '../components/sports/HomeLeaders.tsx'
 import { LiveHighlights } from '../components/sports/LiveHighlights.tsx'
 import { MatchList } from '../components/sports/MatchList.tsx'
 import { RankingBoard } from '../components/sports/RankingBoard.tsx'
 import { UpcomingMatches } from '../components/sports/UpcomingMatches.tsx'
 import { boardFromApi, matchSearchText } from '../data/matches.ts'
-import { navItems, sectionDescriptions } from '../data/navigation.ts'
-import { ranking } from '../data/ranking.ts'
-import { getCompetitions, getFixtures, type WalletMovement } from '../services/api.ts'
+import { adminNavItem, navItems, sectionDescriptions } from '../data/navigation.ts'
+import { stateName } from '../data/states.ts'
+import { LoadingSpinner } from '../components/layout/LoadingSpinner.tsx'
+import { AchievementsPage } from './AchievementsPage.tsx'
+import { DashboardPage } from './DashboardPage.tsx'
+import { PublicProfilePage } from './PublicProfilePage.tsx'
+import { AdminSeasonsPage } from './AdminSeasonsPage.tsx'
+import { SeasonsPage } from './SeasonsPage.tsx'
+import { getCompetitions, getFixtures, getRanking, type WalletMovement } from '../services/api.ts'
 import type { SimulationRecord } from '../types/history.ts'
 import {
   OUTCOME_LABEL,
@@ -18,8 +25,8 @@ import {
   type MarketOutcome,
   type Match,
   type NavSection,
+  type RankingRow,
 } from '../types/index.ts'
-import { formatSaoPauloWindow } from '../utils/format.ts'
 
 type HomePageProps = {
   section: NavSection
@@ -35,6 +42,17 @@ type HomePageProps = {
   entriesError: string | null
   cancellingId: number | null
   onCancelTicket: (ticketId: number) => Promise<void>
+  viewerId: number | null
+  viewerState: string | null
+  viewerAvatar: string | null
+  sessionPending: boolean
+  onEnter: () => void
+  onOpenRanking: () => void
+  onOpenHistory: () => void
+  onOpenAchievements: () => void
+  profileUserId: number | null
+  onOpenProfile: (userId: number) => void
+  onCloseProfile: () => void
 }
 
 const emptyMatches: Match[] = []
@@ -47,6 +65,10 @@ type BoardState =
       status: 'ready'
       matches: Match[]
       competitions: Competition[]
+      highlights: Match[]
+      liveMatches: Match[]
+      liveCompetitions: Competition[]
+      namedCompetitions: Competition[]
       competitionsWarning: string | null
     }
 
@@ -64,14 +86,38 @@ export function HomePage({
   entriesError,
   cancellingId,
   onCancelTicket,
+  viewerId,
+  viewerState,
+  viewerAvatar,
+  sessionPending,
+  onEnter,
+  onOpenRanking,
+  onOpenHistory,
+  onOpenAchievements,
+  profileUserId,
+  onOpenProfile,
+  onCloseProfile,
 }: HomePageProps) {
   const [board, setBoard] = useState<BoardState>({ status: 'loading' })
+  const [ranking, setRanking] = useState<RankingState>({ status: 'idle' })
+  const [leaders, setLeaders] = useState<RankingRow[] | null>(null)
+  const [rankingScope, setRankingScope] = useState<RankingScope>('general')
   const [now, setNow] = useState<number | null>(null)
-  const title = navItems.find((item) => item.id === section)?.label ?? 'Início'
-  const dateLabel = formatSaoPauloWindow(7)
-  const showsMatches = section !== 'ranking' && section !== 'history'
-  const matches = board.status === 'ready' ? board.matches : emptyMatches
-  const competitions = board.status === 'ready' ? board.competitions : emptyCompetitions
+  const showingProfile = profileUserId !== null && (section === 'ranking' || section === 'seasons')
+  const title = showingProfile
+    ? 'Perfil público'
+    : (navItems.find((item) => item.id === section)?.label ?? (section === 'admin' ? adminNavItem.label : 'Início'))
+  const showsMatches = section !== 'ranking' && section !== 'seasons' && section !== 'dashboard' && section !== 'achievements' && section !== 'history' && section !== 'profile' && section !== 'admin'
+  const catalogMatches = board.status === 'ready' ? board.matches : emptyMatches
+  const everyLiveMatch = board.status === 'ready' ? board.liveMatches : emptyMatches
+  const homeHighlights = board.status === 'ready' ? board.highlights : emptyMatches
+  const catalogCompetitions = board.status === 'ready' ? board.competitions : emptyCompetitions
+  const everyLiveCompetition = board.status === 'ready' ? board.liveCompetitions : emptyCompetitions
+  const namedCompetitions = board.status === 'ready' ? board.namedCompetitions : emptyCompetitions
+  const matches = section === 'live' ? everyLiveMatch : catalogMatches
+  const competitions = section === 'live' ? everyLiveCompetition : catalogCompetitions
+  const liveOnBoard = everyLiveMatch.length > 0 || homeHighlights.length > 0 || catalogMatches.some((match) => match.status === 'live')
+  const selectedCompetitionId = competitions.some((item) => item.id === competitionId) ? competitionId : 'all'
 
   useEffect(() => {
     const update = () => setNow(Date.now())
@@ -103,13 +149,13 @@ export function HomePage({
     }
 
     load(true)
-    const timer = window.setInterval(() => load(false), 5 * 60 * 1000)
+    const timer = window.setInterval(() => load(false), liveOnBoard ? 30_000 : 5 * 60 * 1000)
 
     return () => {
       active = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [liveOnBoard])
 
   const pool = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase('pt-BR')
@@ -131,23 +177,83 @@ export function HomePage({
   }, [pool])
 
   const visible = useMemo(
-    () => pool.filter((match) => competitionId === 'all' || match.competitionId === competitionId),
-    [pool, competitionId],
+    () => pool.filter((match) => selectedCompetitionId === 'all' || match.competitionId === selectedCompetitionId),
+    [pool, selectedCompetitionId],
   )
 
-  const liveMatches = visible.filter((match) => match.status === 'live')
+  const liveMatches = section === 'home'
+    ? homeHighlights
+    : visible.filter((match) => match.status === 'live')
   const upcomingMatches = visible.filter((match) => match.status === 'upcoming')
   const upcomingPreview = section === 'home' ? upcomingMatches.slice(0, 4) : upcomingMatches
 
-  const visibleRanking = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('pt-BR')
-    if (!normalized) return ranking
-    return ranking.filter((row) =>
-      `${row.team.name} ${row.team.shortName} ${row.team.abbreviation}`
-        .toLocaleLowerCase('pt-BR')
-        .includes(normalized),
-    )
-  }, [query])
+  useEffect(() => {
+    if (section !== 'home') return
+    let active = true
+    getRanking(null)
+      .then((rows) => {
+        if (!active) return
+        setLeaders(
+          rows.map((row) => ({
+            position: row.position,
+            userId: row.user_id,
+            username: row.username,
+            avatar: row.avatar,
+            state: row.state,
+            points: row.points,
+            hits: row.hits,
+            settled: row.settled,
+            you: row.you,
+            ranked: row.ranked,
+          })),
+        )
+      })
+      .catch(() => {
+        if (!active) return
+        setLeaders([])
+      })
+    return () => {
+      active = false
+    }
+  }, [section, viewerAvatar, viewerId])
+
+  useEffect(() => {
+    if (section !== 'ranking') return
+    if (rankingScope === 'state' && !viewerState) return
+    const requested = rankingScope
+    let active = true
+    getRanking(requested === 'state' ? viewerState : null)
+      .then((rows) => {
+        if (!active) return
+        setRanking({
+          status: 'ready',
+          scope: requested,
+          rows: rows.map((row) => ({
+            position: row.position,
+            userId: row.user_id,
+            username: row.username,
+            avatar: row.avatar,
+            state: row.state,
+            points: row.points,
+            hits: row.hits,
+            settled: row.settled,
+            you: row.you,
+            ranked: row.ranked,
+          })),
+        })
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setRanking({
+          status: 'error',
+          scope: requested,
+          message: error instanceof Error ? error.message : 'Falha ao consultar o ranking.',
+        })
+      })
+    return () => {
+      active = false
+    }
+  }, [rankingScope, section, viewerAvatar, viewerState])
 
   const groups = competitions
     .map((competition) => ({
@@ -157,7 +263,9 @@ export function HomePage({
     .filter((group) => group.matches.length > 0)
 
   function competitionName(id: string): string {
-    return competitions.find((item) => item.id === id)?.name ?? 'Campeonato'
+    return namedCompetitions.find((item) => item.id === id)?.name
+      ?? competitions.find((item) => item.id === id)?.name
+      ?? 'Campeonato'
   }
 
   function selectedOutcome(matchId: string): MarketOutcome | null {
@@ -165,7 +273,7 @@ export function HomePage({
   }
 
   function selectOutcome(match: Match, outcome: MarketOutcome) {
-    if (match.status !== 'upcoming') return
+    if (match.market !== 'open' || match.odds === null || match.status !== 'upcoming') return
     if (now !== null) {
       const kickoff = new Date(match.kickoff).getTime()
       if (!Number.isFinite(kickoff) || kickoff <= now) return
@@ -177,13 +285,15 @@ export function HomePage({
       outcomeLabel: OUTCOME_LABEL[outcome],
       matchLabel: `${match.homeTeam.name} x ${match.awayTeam.name}`,
       competitionName: competitionName(match.competitionId),
+      bookmaker: match.odds.bookmaker,
+      updatedAt: match.odds.updatedAt,
     })
   }
 
   const filters = (
     <CompetitionFilters
       competitions={competitions}
-      selectedId={competitionId}
+      selectedId={selectedCompetitionId}
       total={pool.length}
       counts={counts}
       onSelect={onCompetitionChange}
@@ -195,27 +305,19 @@ export function HomePage({
       <header>
         <h1 className="text-2xl font-semibold">{title}</h1>
         <p className="mt-1 text-sm text-muted">
-          {query.trim()
-            ? `Busca: “${query.trim()}”`
-            : showsMatches
-              ? `${sectionDescriptions[section]} (${dateLabel})`
+          {showingProfile
+            ? 'Desempenho público na competição.'
+            : query.trim() && section !== 'admin'
+              ? `Busca: “${query.trim()}”`
               : sectionDescriptions[section]}
         </p>
       </header>
 
-      <div className="flex items-start gap-3 rounded-2xl border border-brand/30 bg-brand/10 px-4 py-3 text-sm">
-        <Info size={18} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
-        <p>
-          Ambiente demonstrativo. As partidas dos próximos 7 dias vêm da API. Odds e ranking continuam
-          fictícios. Os créditos virtuais ficam vinculados à conta.
-        </p>
-      </div>
-
-      {showsMatches && board.status === 'loading' ? (
-        <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
-          Carregando partidas de {dateLabel}...
-        </p>
+      {section === 'home' && leaders !== null && leaders.length > 0 ? (
+        <HomeLeaders rows={leaders} onOpen={onOpenRanking} />
       ) : null}
+
+      {showsMatches && board.status === 'loading' ? <LoadingSpinner label="Carregando partidas..." /> : null}
 
       {showsMatches && board.status === 'error' ? (
         <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted" role="alert">
@@ -229,7 +331,7 @@ export function HomePage({
         </p>
       ) : null}
 
-      {board.status === 'ready' && section !== 'home' && section !== 'ranking' && section !== 'history'
+      {board.status === 'ready' && section !== 'home' && section !== 'ranking' && section !== 'seasons' && section !== 'dashboard' && section !== 'achievements' && section !== 'history' && section !== 'profile' && section !== 'admin'
         ? filters
         : null}
 
@@ -237,7 +339,7 @@ export function HomePage({
         <>
           {filters}
           <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
-            {query.trim() || competitionId !== 'all'
+            {query.trim() || selectedCompetitionId !== 'all'
               ? 'Não há partidas ao vivo ou futuras para os filtros atuais.'
               : 'Não há partidas ao vivo ou futuras nas competições do BET PLAY.'}
           </p>
@@ -248,6 +350,8 @@ export function HomePage({
         <LiveHighlights
           matches={liveMatches}
           now={now}
+          kicker={section === 'live' ? 'Agora' : 'Destaque'}
+          title={section === 'live' ? 'Todas as partidas' : 'Ao vivo'}
           competitionName={competitionName}
           selectedOutcome={selectedOutcome}
           onSelect={selectOutcome}
@@ -267,7 +371,57 @@ export function HomePage({
 
       {board.status === 'ready' && section === 'home' && visible.length > 0 ? filters : null}
 
-      {section === 'ranking' ? <RankingBoard rows={visibleRanking} /> : null}
+      {showingProfile && profileUserId !== null ? (
+        <PublicProfilePage
+          userId={profileUserId}
+          viewerId={viewerId}
+          onBack={onCloseProfile}
+          backLabel={section === 'seasons' ? 'Voltar à ranqueada' : 'Voltar ao ranking'}
+        />
+      ) : null}
+
+      {section === 'ranking' && !showingProfile ? (
+        <RankingSection
+          scope={rankingScope}
+          onScope={setRankingScope}
+          ranking={ranking}
+          rows={ranking.status === 'ready' && ranking.scope === rankingScope ? ranking.rows : []}
+          query={query}
+          viewerId={viewerId}
+          viewerState={viewerState}
+          onEnter={onEnter}
+          onOpenProfile={onOpenProfile}
+        />
+      ) : null}
+
+      {section === 'admin' ? <AdminSeasonsPage /> : null}
+
+      {section === 'seasons' && !showingProfile ? (
+        <SeasonsPage
+          query={query}
+          viewerId={viewerId}
+          viewerState={viewerState}
+          sessionPending={sessionPending}
+          onEnter={onEnter}
+          onOpenProfile={onOpenProfile}
+        />
+      ) : null}
+
+      {section === 'dashboard' ? (
+        <DashboardPage
+          viewerId={viewerId}
+          sessionPending={sessionPending}
+          onEnter={onEnter}
+          onOpenHistory={onOpenHistory}
+          onOpenAchievements={onOpenAchievements}
+        />
+      ) : null}
+
+      {section === 'achievements' ? (
+        <AchievementsPage viewerId={viewerId} sessionPending={sessionPending} onEnter={onEnter} />
+      ) : null}
+
+      {section === 'profile' ? <ProfilePage onEnter={onEnter} /> : null}
 
       {section === 'history' ? (
         <HistoryBoard
@@ -309,22 +463,145 @@ export function HomePage({
       {board.status === 'ready' && (section === 'football' || (section === 'home' && visible.length > 0)) ? (
         <MatchList
           title={section === 'home' ? 'Todas as partidas' : 'Partidas'}
-          matches={visible}
+          matches={section === 'home' ? visible.filter((match) => match.status !== 'live') : visible}
           now={now}
           competitionName={competitionName}
           selectedOutcome={selectedOutcome}
           onSelect={selectOutcome}
         />
       ) : null}
-
-      <footer className="border-t border-line pt-4 text-xs leading-relaxed text-muted">
-        BET PLAY é uma simulação recreativa. As partidas dos próximos 7 dias vêm da API. Odds e ranking
-        são fictícios. Os créditos virtuais ficam na conta. Não há depósitos, saques, pagamentos ou prêmios.
-      </footer>
     </div>
   )
 }
 
+
+type RankingScope = 'general' | 'state'
+
+type RankingState =
+  | { status: 'idle' }
+  | { status: 'error'; scope: RankingScope; message: string }
+  | { status: 'ready'; scope: RankingScope; rows: RankingRow[] }
+
+function RankingSection({
+  scope,
+  onScope,
+  ranking,
+  rows,
+  query,
+  viewerId,
+  viewerState,
+  onEnter,
+  onOpenProfile,
+}: {
+  scope: RankingScope
+  onScope: (scope: RankingScope) => void
+  ranking: RankingState
+  rows: RankingRow[]
+  query: string
+  viewerId: number | null
+  viewerState: string | null
+  onEnter: () => void
+  onOpenProfile: (userId: number) => void
+}) {
+  const [playerQuery, setPlayerQuery] = useState('')
+  const needsState = scope === 'state' && !viewerState
+  const matchesScope = ranking.status !== 'idle' && ranking.scope === scope
+  const selectedName = viewerState ? stateName(viewerState) : null
+  const needle = (playerQuery.trim() || query.trim()).toLocaleLowerCase('pt-BR')
+  const visibleRows = needle === '' ? rows : rows.filter((row) => row.username.toLocaleLowerCase('pt-BR').includes(needle))
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink p-1" role="tablist" aria-label="Tipo de ranking">
+        <ScopeButton active={scope === 'general'} onClick={() => onScope('general')}>
+          Ranking Geral
+        </ScopeButton>
+        <ScopeButton active={scope === 'state'} onClick={() => onScope('state')}>
+          Meu Estado
+        </ScopeButton>
+      </div>
+
+      {scope === 'state' && selectedName && viewerState ? (
+        <p className="text-sm text-muted">Estado selecionado: {selectedName} ({viewerState}).</p>
+      ) : null}
+
+      {needsState ? (
+        <div className="rounded-2xl border border-dashed border-line px-4 py-10 text-center">
+          <p className="text-sm text-muted">
+            {viewerId === null
+              ? 'Entre ou crie uma conta. O estado é escolhido no cadastro e define o ranking estadual.'
+              : 'Esta conta não tem estado cadastrado. O ranking estadual reúne quem informou a UF no cadastro.'}
+          </p>
+          {viewerId === null ? (
+            <button
+              type="button"
+              onClick={onEnter}
+              className="mt-4 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-ink hover:bg-brand-strong"
+            >
+              Entrar
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {!needsState && !matchesScope ? <LoadingSpinner label="Carregando o ranking..." /> : null}
+
+      {!needsState && ranking.status === 'error' && ranking.scope === scope ? (
+        <p className="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-muted" role="alert">
+          {ranking.message}
+        </p>
+      ) : null}
+
+      {!needsState && ranking.status === 'ready' && ranking.scope === scope ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex justify-end">
+            <input
+              type="search"
+              value={playerQuery}
+              onChange={(event) => setPlayerQuery(event.target.value)}
+              placeholder="Buscar jogador"
+              aria-label="Buscar jogador"
+              className="w-full max-w-xs rounded-xl border border-line bg-ink px-3 py-2 text-sm text-paper outline-none placeholder:text-muted focus:border-brand/50"
+            />
+          </div>
+          <RankingBoard
+            rows={visibleRows}
+            viewerId={viewerId}
+            kicker={selectedName && scope === 'state' ? selectedName : 'Geral'}
+            caption={selectedName && scope === 'state' ? `Ranking de ${selectedName}` : 'Ranking geral dos usuários'}
+            onOpenProfile={onOpenProfile}
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ScopeButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean
+  onClick: () => void
+  children: string
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={
+        active
+          ? 'rounded-lg bg-panel px-3 py-2 text-sm font-semibold text-paper'
+          : 'rounded-lg px-3 py-2 text-sm font-semibold text-muted hover:text-paper'
+      }
+    >
+      {children}
+    </button>
+  )
+}
 
 async function getFootballBoard(): Promise<BoardState> {
   const [competitionsResult, fixturesResult] = await Promise.allSettled([
@@ -353,6 +630,11 @@ async function getFootballBoard(): Promise<BoardState> {
     status: 'ready',
     matches: adapted.matches,
     competitions: adapted.competitions,
+    highlights: adapted.highlights,
+    liveMatches: adapted.liveMatches,
+    liveCompetitions: adapted.liveCompetitions,
+    namedCompetitions: adapted.namedCompetitions,
     competitionsWarning: warning,
   }
 }
+
